@@ -200,3 +200,35 @@ await vm.runInContext(String.raw`
  draft('Name,Price\nTea,4\nExcel');await send();assert.equal(chat().pending.b.data[1][0],'Tea')
 })()
 `,harness)
+await vm.runInContext(String.raw`
+(async()=>{
+ const dest={name:'Sales',data:[['Vendor','Amount','Date'],['West','12','2026-12-01']]}
+ const samples=[{file:'a',company:'West',total:'12',date:'2026-12-01',text:'West'},{file:'b',text:'Service: Repair\nCompany: East\nAmount: 19\nDate: 2026-12-02'}]
+ const records=entryRows(samples)
+ const {rows}=entryPreview(dest,records)
+ assert(!rows[0].selected);assert(rows[1].selected)
+ assert.equal(rows[1].values.join('|'),'East|19|2026-12-02')
+ const updated=await commitEntries(dest,[rows[1].values])
+ assert.equal(updated.data.length,3);assert.equal(dest.data.length,2)
+ assert.equal(entryPreview({data:[['Work']]},records,'append to sheet, Service -> Work').rows[1].values[0],'Repair')
+ assert.throws(()=>entryHeaders(['Company','Vendor']))
+ chatSources.set(chat(),{items:samples})
+ assert(entryIntent('আগের এক্সেল শিটে ডেটাগুলো এন্ট্রি করে দাও'))
+ assert(!entryIntent('How can I append to the sheet?'))
+ assert(entryIntent('Append to active sheet'))
+ let wrote=null
+ const live={...dest,live:true,x:1,y:2,id:'sales'}
+ const used={load(){},columnCount:3,rowCount:2,rowIndex:2,columnIndex:1,text:structuredClone(dest.data)}
+ const target={load(){},values:[['','','']],formulas:[['','','']]}
+ globalThis.Excel={run:async fn=>fn({sync:async()=>{},workbook:{worksheets:{getActiveWorksheet:()=>({name:'Sales',id:'sales',load(){},getUsedRange:()=>used,getRangeByIndexes:(...a)=>{wrote=a.join(',');return target}})}}})}
+ target.formulas[0][1]='=1+2'
+ await assert.rejects(commitEntries(live,[rows[1].values]),/occupied/)
+ target.formulas[0][1]='';used.text[1][0]='Changed'
+ await assert.rejects(commitEntries(live,[rows[1].values]),/changed/)
+ used.text[1][0]='West'
+ await commitEntries(live,[['=1+2','19','2026-12-02']])
+ assert.equal(wrote,'4,1,1,3')
+ assert.equal(target.values[0][0],"'=1+2");assert.equal(target.values[0][1],19)
+})()
+`,harness)
+console.log('Column mapping, duplicate exclusion, local copy, guarded Excel append and literal text checks passed')

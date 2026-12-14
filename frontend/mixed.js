@@ -152,7 +152,7 @@ async function captureMixed(file,account=null){
  }
  if(file)await decode(file)
  else speechWorker.postMessage({prepare:true})
- }catch(e){end(e.name==='NotAllowedError'?'Microphone blocked. Allow access in site settings.':'Microphone unavailable. Try a recording or keyboard mic.')}
+ }catch(e){end(e.name==='NotAllowedError'?(isBn()?'মাইক বন্ধ। সাইটের অনুমতিতে মাইক চালু করুন।':'Microphone blocked. Check site permissions.'):'Microphone unavailable. Try a recording or keyboard mic.')}
 }
 // Keep one failed recording in RAM for a short retry, never in saved chats or sync.
 let retryTimeout

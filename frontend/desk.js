@@ -80,6 +80,7 @@ function send(){
  if(!c.pending&&book()&&chatSources.get(c)?.current===false&&inspectCells(s)?.value!==undefined){
  try{return stage(run(s,book()),s)}catch(e){return info(e.message)}
  }
+ if(!c.pending&&entryIntent(s))return startEntries(s)
  if(!c.pending&&workIntent(s))return workRequest(s)
  if(!c.pending){try{if(documentAction(s))return}catch(e){return info(e.message)}}
  if(excelIntent(s)&&!chatSources.has(c))return excelAction(excelIntent(s))
@@ -118,7 +119,7 @@ function propose(i){
 }
 function draft(t){chat().text=t;$('msg').value=t;window.refreshHint?.();save();$('msg').focus()}
 const demo='Create Sales with columns Date, Item, Qty, Amount\n2026-12-12, Coffee, 2, 8.50\n2026-12-12, Tea, 3, 9.00'
-function examples(){dialog('Try a command','<small>Select a command, edit it, then send.</small>'+['Make a PDF','Find Coffee','What is in C2?','Active sheet: Set C2 to 25','Undo Excel','Total Sales','Sort by Sales highest first','Average Expenses','Open Excel','Create 5 columns and 10 rows from receipts, company West Market, category Supplies, location Boston',demo,'Create Inventory with columns Product, Price, Stock','Sales নামে ফাইল তৈরি করো কলাম নাম, দাম, সংখ্যা','Set D2 to 12.50','Row 2 Amount = 25','B2 এ চা বসাও','Add column Tax','Rename file Daily Sales',state.memory&&state.headers?'Create Report with columns '+state.headers:''].filter(Boolean).map(t=>'<button data-a="example" style="white-space:pre-wrap">'+esc(t)+'</button>').join(''))}
+function examples(){dialog('Try a command','<small>Select a command, edit it, then send.</small>'+['Append to sheet','Append to active sheet','আগের শিটে এন্ট্রি করো','Make a PDF','Find Coffee','What is in C2?','Active sheet: Set C2 to 25','Undo Excel','Total Sales','Sort by Sales highest first','Average Expenses','Open Excel','Create 5 columns and 10 rows from receipts, company West Market, category Supplies, location Boston',demo,'Create Inventory with columns Product, Price, Stock','Sales নামে ফাইল তৈরি করো কলাম নাম, দাম, সংখ্যা','Set D2 to 12.50','Row 2 Amount = 25','B2 এ চা বসাও','Add column Tax','Rename file Daily Sales',state.memory&&state.headers?'Create Report with columns '+state.headers:''].filter(Boolean).map(t=>'<button data-a="example" style="white-space:pre-wrap">'+esc(t)+'</button>').join(''))}
 async function action(a,id='',el){
  let i=Number(id),c=chat(),b=book(),[x,y]=String(id).split(',').map(Number)
  if(a==='dropFile'&&!busy){
@@ -128,6 +129,8 @@ async function action(a,id='',el){
  }
  if(a==='attach'&&rec){$('file').click();return}
  if(a==='send'&&rec){sendAfterVoice=rec;return rec.stop()}
+ if(a==='attach'&&!rec&&!busy&&!aiBusy&&!c.pending){$('file').click();return}
+ if(a==='chooseFiles'){closeDlg();$('file').click();return}
  if(a==='micHelp')return micHelp()
  if(!rec&&!busy&&(a==='mic'||a==='voiceAsk')){closeDlg();document.body.classList.remove('open');return dictate()}
  if(a==='mixedStart'||a==='mixedFile'){state.lang='auto';$('lang').value='auto';updateVoiceNotice();closeDlg();return a==='mixedFile'?mixedFile():captureMixed()}
@@ -136,6 +139,7 @@ async function action(a,id='',el){
  if(a==='finishVoice'||(rec&&(a==='mic'||a==='send')))return rec?.stop()
  if(rec&&['batch','attach','paste','examples'].includes(a)&&rec.keep)rec.keep();else if(rec)cancelVoice()
  $('voiceFallback').hidden=true
+ if(busy&&a==='close'&&$('entryPanel'))return
  if(busy&&a!=='close')return info('Reading your file…')
  if(await handleAccess(a,id))return
  switch(a){
@@ -169,7 +173,7 @@ async function action(a,id='',el){
  if(jobs()[c.pending.job])jobs()[c.pending.job].status='Completed';let old=c.pos;c.pos=c.versions.push(next)-1;c.pending=null;if(chatSources.has(c))chatSources.get(c).current=false
  c.undoStack??=[];if(old>=0)c.undoStack.push(old);c.redoStack=[]
  if(state.memory)state.headers=next.data[0].join(', ')
- log(old<0?'Created workbook':'Changes applied',cmd,{before:old,after:c.pos});draw();if(!remember&&!window.queueSync&&!readSafe(key+'.access')&&!asked){asked=true;askStorage()}break}
+ log(old<0?'Created workbook':'Changes applied',cmd,{before:old,after:c.pos});draw();break}
  case 'cell':{
  let v=c.pending?.b||b
  ask('Edit '+col(x)+(y+1),v.data[y]?.[x]??'',t=>{try{stage(setcell(v,x,y,t),'Set '+col(x)+(y+1)+' to '+t)}catch(e){info(e.message)}});break}
@@ -204,7 +208,7 @@ async function action(a,id='',el){
  case 'name':ask('Display name',state.name,t=>{state.name=t.slice(0,28);draw()});break
  case 'localAnswer':if(!aiBusy&&mixedAvailable()){assistantSession={provider:'local'};$('aiLabel').textContent='AI · Qwen';send()}break
  case 'reviewSource':reviewSource();break
- case 'removeSource':chatSources.delete(c);sourceBadge();info('');break
+ case 'removeSource':$('clarify').hidden=true;chatSources.delete(c);sourceBadge();info('');break
  case 'asData':try{stage(run('Add row '+$('msg').value,book()),$('msg').value)}catch(e){info(e.message)}break
  case 'chooseSheet':assistRequest($('msg').value);break
  case 'askModel':if(aiMode())planWithAI($('msg').value.trim());else modelMenu();break

@@ -116,3 +116,15 @@ dialog:has(#report) small,dialog:has(#report) label,#range button{font-size:14px
 #queuedFiles:not([hidden]){display:flex;gap:6px;flex-wrap:wrap;max-height:108px;overflow:auto;padding:3px}
 #queuedFiles .fileChip{font-size:13px;padding:7px 11px;max-width:100%;overflow-wrap:anywhere;border:1px solid var(--border);border-radius:12px}
 .chatReply{white-space:pre-wrap;overflow-wrap:anywhere}
+#openMicSite:not([hidden]){display:inline-flex;align-items:center;color:var(--tone);font-size:13px;padding:8px}
+#openMicSite[hidden]{display:none!important}
+dialog:has(#entryPanel){width:min(96vw,1040px);max-height:93dvh}
+.entryScroll{overflow:auto;max-height:50dvh;border:1px solid var(--border);border-radius:14px}
+#entryPanel table{border-collapse:separate;border-spacing:0;width:100%;text-align:left}
+#entryPanel th{position:sticky;top:0;background:var(--bg);z-index:1}
+#entryPanel :is(td,th){padding:6px 8px;min-width:145px;max-width:230px;white-space:normal;overflow-wrap:anywhere}
+#entryPanel :is(input[type=text],select){display:block;color:inherit;background:var(--hover);border:1px solid var(--border);border-radius:8px;padding:8px;width:100%;min-width:126px}
+#entryPanel input[type=checkbox]{width:18px;height:18px;accent-color:#168465}
+#entryPanel small{display:block}
+#entryPanel .row{justify-content:center}
+#entryPanel option{color:#151515;background:white}

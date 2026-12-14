@@ -91,6 +91,13 @@ function documentAction(s){
  try{const calc=quickMetric(s,b);if(calc){answerChat(s,calc.text);return true}}catch(e){info(e.message);return true}
  }
  if(!src.receipts&&convert){
+ if(!items.every(x=>x.table)&&items.some(x=>x.total||/service|activity|সার্ভিস|কার্যক্রম/i.test(x.text))){
+ const records=entryRows(items)
+ const fields=['Date','Company','Service','Activity','Amount','Currency','Location','Category','Reference','Source','Description'].filter(k=>records.some(r=>r.get(k)))
+ const b=check({name:'Document register',data:[fields,...records.map(r=>fields.map(k=>r.get(k)||''))]})
+ if(book())separatePreview(b,s);else stage(b,s)
+ return true
+ }
  try{let b=sourceRows(src);if(book())separatePreview(b,s);else stage(b,s)}catch(e){info(e.message)}
  return true
  }
@@ -104,7 +111,7 @@ function documentAction(s){
 function fileSuggestions(src){
  const bn=isBn(),box=$('clarify')
  box.hidden=false
- box.innerHTML=(src.items.every(x=>x.original)?button('reviewPhotos',bn?'ছবি যাচাই':'Review photos'):'')+button('fileTask','PDF','pdf')+button('fileTask',src.receipts?(bn?'এক্সেল ও অডিট':'Excel + audit'):(src.items.length===1&&src.items[0].table?'Preview sheet':bn?'তথ্যের তালিকা':'File index'),'excel')+(src.receipts?button('fileTask',bn?'মোট':'Total','total'):'')+button('reviewSource',bn?'লেখা দেখুন':'Read text')+button('mic',bn?'নির্দেশ বলুন':'Dictate')
+ box.innerHTML=((book()||paneReady||src.items.some(x=>x.table&&/\.xlsx$/i.test(x.file))&&src.items.length>1)?button('fileTask',bn?'শিটে যোগ করুন':'Add to sheet','append'):'')+(src.items.every(x=>x.original)?button('reviewPhotos',bn?'ছবি যাচাই':'Review photos'):'')+button('fileTask','PDF','pdf')+button('fileTask',src.receipts?(bn?'এক্সেল ও অডিট':'Excel + audit'):(src.items.length===1&&src.items[0].table?'Preview sheet':bn?'তথ্যের তালিকা':'File index'),'excel')+(src.receipts?button('fileTask',bn?'মোট':'Total','total'):'')+button('reviewSource',bn?'লেখা দেখুন':'Read text')+button('mic',bn?'নির্দেশ বলুন':'Dictate')
 }
 async function submitFiles(s){
  const c=chat(),files=queuedFiles.get(c),job={cancelled:false},items=[],failed=[]
@@ -129,9 +136,10 @@ async function submitFiles(s){
  }
  if(job.cancelled||chat()!==c)return
  if(failed.length){info((isBn()?'সব ফাইল পড়া যায়নি। কোনো পরিবর্তন হয়নি। ':'Some files could not be read. Nothing changed. ')+failed.join(' · '));return}
- const prev=chatSources.get(c),all=[...(prev?.items||[]),...items]
+ const replace=chatSources.get(c)?.current===false
+ const prev=replace?null:chatSources.get(c),all=[...(prev?.items||[]),...items]
  const body=items.map(x=>'['+x.file+']\n'+x.text).join('\n\n')
- attachSource(items.length===1?items[0].file:items.length+' files',body)
+ attachSource(items.length===1?items[0].file:items.length+' files',body,replace)
  const src=chatSources.get(c)
  if(!prev||prev.items){
  src.items=all;src.current=true
@@ -164,4 +172,176 @@ function handlePaste(e){
  if(text&&(rec||text.length>12000||e.target!==$('msg'))){
  e.preventDefault();keepVoiceDraft();insertDraft(text)
  }
+}
+
+// An attachment provides values only. The command selects the destination.
+const entryLabels={
+ Company:'company|company name|merchant|supplier|vendor|store|ব্যবসা|কোম্পানি|প্রতিষ্ঠান|দোকান',
+ Date:'date|transaction date|service date|তারিখ',
+ Amount:'amount|expenses|expense|total|price|total amount|cost|খরচ|মূল্য|মোট|টাকা',
+ Currency:'currency|মুদ্রা',Location:'location|address|city|ঠিকানা|লোকেশন',
+ Category:'category|ক্যাটাগরি|খরচের ধরন',Service:'service|service name|সেবা|সার্ভিস',
+ Activity:'activity|task|কাজ|কার্যক্রম',Reference:'reference|ref|invoice no|invoice number|receipt no|রেফারেন্স',
+ Source:'file|filename|source|receipt|ফাইল|রসিদ',Description:'description|details|notes|summary|বিবরণ|নোট',
+ Tax:'tax|vat|কর',Type:'type|ধরন',Review:'review|যাচাই'
+}
+function entryKey(h){
+ const label=String(h).toLowerCase().trim().replace(/[_\s]+/g,' ')
+ return Object.keys(entryLabels).find(k=>entryLabels[k].split('|').includes(label))||label
+}
+function entryRows(items){
+ const rows=[]
+ for(const x of items){
+ if(x.table){
+ const keys=x.table[0].map(entryKey)
+ if(new Set(keys).size!==keys.length||keys.includes(''))throw Error('Check blank or duplicate headings in '+x.file)
+ for(const r of x.table.slice(1))if(r.some(v=>String(v).trim()))rows.push(new Map([['Source',x.file],...keys.map((k,i)=>[k,String(r[i]??'')])]))
+ continue
+ }
+ const r=new Map([['Company',x.company||''],['Date',x.date||''],['Amount',x.total||''],['Source',x.file],['Type',x.kind],['Description',x.summary||keyLines(x.text)],['Review',x.weak?'Check original':'']])
+ const labels=new Map()
+ for(const line of x.text.split('\n')){
+ const m=line.match(/^([^:=ঃ]{1,48})\s*[:=ঃ]\s*(.+)$/)
+ if(!m)continue
+ const k=entryKey(m[1]);if(['Source','Type','Review'].includes(k))continue
+ labels.set(k,labels.has(k)?'':m[2].trim())
+ }
+ for(const [k,v] of labels)if(!r.get(k))r.set(k,v)
+ const codes=new Set((x.text.match(/\b(?:USD|MYR|RM|EUR|BDT|INR|GBP|CAD|AUD)\b|৳|€|£|₹/gi)||[]).map(v=>({RM:'MYR','৳':'BDT','€':'EUR','£':'GBP','₹':'INR'})[v.toUpperCase()]||v.toUpperCase()))
+ if(codes.size===1)r.set('Currency',[...codes][0])
+ if(codes.size>1)r.set('Currency','')
+ rows.push(r)
+ }
+ if(!rows.length||rows.length>2000)throw Error('Choose 1–2,000 data rows.')
+ return rows
+}
+function entryIntent(s){
+ if(!chatSources.get(chat())?.items?.length||/[\r\n?？]/.test(s)||/^(how|why|কিভাবে|কীভাবে)/i.test(s))return false
+ if(/\bnew (?:excel |spread)?sheet|নতুন (?:এক্সেল )?শিট/i.test(s))return false
+ if(/^(?:append|add to sheet|append to excel|এন্ট্রি করো)$/i.test(s))return true
+ return /append|enter|insert|record|add|put|fill|এন্ট্রি|এনট্রি|যোগ|বসা|ঢুক|অ্যাড|যুক্ত|লিখে/i.test(s)&&/sheet|workbook|excel|rows?|শিট|এক্সেল|ওয়ার্কবুক|কলাম|সারি|আগের|বিদ্যমান/i.test(s)
+}
+function entryHeaders(h){
+ const keys=h.map(entryKey)
+ if(!h.length||h.length>60||keys.includes('')||new Set(keys).size!==keys.length)throw Error('Use distinct, non-empty headings in the first row.')
+ return keys
+}
+function entryPreview(dest,records,command=''){
+ const h=dest.data[0],keys=entryHeaders(h),lookup=new Set(dest.data.slice(1).map(entryFingerprint))
+ const cols=keys.map(k=>records.some(r=>r.get(k))?k:'')
+ for(const part of command.split(/[,;।\n]/)){
+ const pair=part.match(/(?:^|\s)([\p{L}\p{M}0-9_]+)\s*(?:->|→|into column|কলামে)\s*([\p{L}\p{M}0-9_]+)\s*$/iu)
+ if(!pair)continue
+ const field=entryKey(pair[1]),j=keys.indexOf(entryKey(pair[2]))
+ if(j<0||!records.some(r=>r.has(field)))throw Error('Check mapping '+pair[0])
+ cols[j]=field
+ }
+ const identity=['Company','Amount','Date'].map(k=>keys.indexOf(k))
+ const receiptId=r=>identity.every(i=>i>=0&&String(r[i]??'').trim())?entryFingerprint(identity.map((i,n)=>n===1&&Number.isFinite(Number(r[i]))?Number(r[i]):r[i])):''
+ const likely=new Set(dest.data.slice(1).map(receiptId).filter(Boolean))
+ const rows=records.map(r=>{
+ const values=cols.map(k=>r.get(k)||'')
+ const mark=entryFingerprint(values),duplicate=lookup.has(mark)||likely.has(receiptId(values))
+ lookup.add(mark);if(receiptId(values))likely.add(receiptId(values))
+ return {values,duplicate,selected:!duplicate&&values.some(Boolean),file:r.get('Source')}
+ })
+ return {rows,cols}
+}
+function entryFingerprint(r){return JSON.stringify(r.map(v=>String(v??'').trim().toLowerCase()))}
+async function commitEntries(dest,rows){
+ const n=dest.data.length,width=dest.data[0].length
+ if(!rows.length||rows.some(r=>r.length!==width||!r.some(v=>v.trim())||r.some(v=>v.length>5000)))throw Error('Check empty or oversized rows.')
+ if(!dest.live)return check({name:dest.name,data:dest.data.concat(rows)})
+ return Excel.run(async ctx=>{
+ const tab=ctx.workbook.worksheets.getActiveWorksheet(),used=tab.getUsedRange()
+ tab.load('id,name');used.load('rowIndex,columnIndex,rowCount,columnCount');await ctx.sync()
+ if(tab.id!==dest.id||tab.name!==dest.name||used.rowCount!==n||used.columnCount!==width||used.rowIndex!==dest.y||used.columnIndex!==dest.x)throw Error('Excel changed. Please preview again.')
+ const target=tab.getRangeByIndexes(dest.y+n,dest.x,rows.length,width)
+ used.load('text');target.load('formulas,values');await ctx.sync()
+ if(JSON.stringify(used.text)!==JSON.stringify(dest.data)||[target.formulas,target.values].some(a=>a.some(r=>r.some(v=>v!==''&&v!=null))))throw Error('Sheet changed or destination occupied. Nothing written.')
+ const keys=entryHeaders(dest.data[0])
+ target.values=rows.map(r=>r.map((v,j)=>['Amount','Tax'].includes(keys[j])?outputValues([[v]])[0][0]:/^[\s\x00-\x1f]*[=+@-]/.test(v)?"'"+v:v))
+ await ctx.sync()
+ })
+}
+async function entryTarget(){
+ return Excel.run(async ctx=>{
+ const sh=ctx.workbook.worksheets.getActiveWorksheet(),r=sh.getUsedRange()
+ sh.load('id,name');r.load('rowIndex,columnIndex,rowCount,columnCount');await ctx.sync()
+ if(r.rowCount>2001||r.columnCount>60)throw Error('For large or preformatted sheets, use a clean table with up to 2,001 rows and 60 columns.')
+ r.load('text');await ctx.sync()
+ return {name:sh.name,id:sh.id,data:r.text,x:r.columnIndex,y:r.rowIndex,live:true}
+ })
+}
+async function startEntries(s){
+ const c=chat(),src=chatSources.get(c),local=book(),items=src.items,files=items.filter(x=>/\.xlsx$/i.test(x.file)&&x.table)
+ const active=/active (?:sheet|excel)|খোলা (?:এক্সেল|শিট)/i.test(s)
+ busy=true
+ try{
+ let dest=local,source=items
+ if(active||(!local&&paneReady)){
+ if(!paneReady)throw Error('Open the Excel add-in to use the active worksheet.')
+ dest=await entryTarget()
+ }else if(!dest&&files.length===1&&items.length>1){
+ dest={name:files[0].file.replace(/\.xlsx$/i,''),data:files[0].table,copy:true}
+ source=items.filter(x=>x!==files[0])
+ }
+ if(!dest)throw Error(isBn()?'আগের Excel ফাইলটি সঙ্গে দিন অথবা অ্যাড-ইনে শিট খুলুন।':'Include one existing XLSX with the documents, open a workbook, or use the Excel add-in.')
+ source=source.filter(x=>x.table!==dest.data)
+ const records=entryRows(source)
+ if(chat()===c&&src===chatSources.get(c))entryDialog(dest,records,s,c,local,src)
+ }catch(e){info(e.message)}finally{busy=false}
+}
+function entryDialog(dest,records,s,c,local,src){
+ const bn=isBn(),tr=(en,bd)=>bn?bd:en,h=dest.data[0],{rows,cols}=entryPreview(dest,records,s)
+ const fields=[...new Set(records.flatMap(r=>Array.from(r,([k,v])=>v?k:'')).filter(Boolean))]
+ if(fields.length>100)throw Error('Split files with more than 100 distinct fields.')
+ const first=(dest.y||0)+dest.data.length+1
+ let page=0
+ dialog(tr('Add rows','সারি যোগ করুন'),'<section id="entryPanel"><b>'+esc(dest.name)+'</b> · '+(dest.live?'Excel':tr('Local copy','স্থানীয় কপি'))+' · '+tr('Starts at row ','প্রথম সারি ')+first+
+ '<p>'+tr('Check column matches and amounts. Unchecked rows are skipped.','কলাম ও টাকার অঙ্ক মিলিয়ে নিন। টিক ছাড়া সারি বাদ যাবে।')+'</p><div class="entryScroll"><table><thead><tr><th>'+tr('Include','রাখুন')+'</th>'+h.map((v,j)=>'<th>'+esc(v)+'<select aria-label="'+esc(v)+'" id="map'+j+'"><option value="">—</option>'+fields.map(k=>'<option '+(k===cols[j]?'selected':'')+'>'+esc(k)+'</option>').join('')+'</select></th>').join('')+'</tr></thead><tbody id="entryList"></tbody></table></div><div class="row"><button id="prevEntries">‹</button><small id="entryPage"></small><button id="nextEntries">›</button></div><p id="entryError" role="alert"></p><button class="dark" id="postEntries"></button></section>')
+ const go=$('postEntries'),status=$('entryError')
+ function count(){
+ const selected=rows.filter(r=>r.selected).length
+ go.disabled=!selected
+ go.textContent=(dest.live?tr('Add to Excel','এক্সেলে বসান'):tr('Add to copy','কপিতে বসান'))+' · '+selected+' / '+rows.length
+ }
+ function render(){
+ const start=page*20
+ $('entryPage').textContent=(start+1)+'–'+Math.min(rows.length,start+20)+' / '+rows.length
+ $('prevEntries').disabled=!page;$('nextEntries').disabled=start+20>=rows.length
+ $('entryList').innerHTML=rows.slice(start,start+20).map((r,i)=>'<tr><td><input type="checkbox" aria-label="Include '+(start+i+1)+'" '+(r.selected?'checked':'')+'><small>'+esc(r.file)+(r.duplicate?' · '+tr('Duplicate','পুনরাবৃত্ত'):'')+(records[start+i].get('Review')?' ⚠':'')+'</small></td>'+r.values.map((v,j)=>'<td><input type="text" aria-label="'+esc(h[j])+'" value="'+esc(v)+'"></td>').join('')+'</tr>').join('')
+ Array.from($('entryList').rows).forEach((el,i)=>{
+ const r=rows[start+i]
+ el.querySelectorAll('input').forEach((input,j)=>input.oninput=()=>{if(j)r.values[j-1]=input.value;else r.selected=input.checked;count()})
+ })
+ count()
+ }
+ $('prevEntries').onclick=()=>{page--;render()};$('nextEntries').onclick=()=>{page++;render()}
+ cols.forEach((k,j)=>$('map'+j).onchange=e=>{
+ cols[j]=e.target.value
+ const seen=new Set(dest.data.slice(1).map(entryFingerprint))
+ rows.forEach((r,i)=>{r.values[j]=records[i].get(cols[j])||'';const key=entryFingerprint(r.values);r.duplicate=r.duplicate||seen.has(key);seen.add(key);if(r.duplicate)r.selected=false})
+ render()
+ })
+ $('modal').oncancel=e=>{if(busy)e.preventDefault()}
+ $('modal').addEventListener('close',()=>{$('modal').oncancel=null},{once:true})
+ go.onclick=async()=>{
+ if(busy||c!==chat()||book()!==local||src!==chatSources.get(c))return
+ const chosen=rows.filter(r=>r.selected).map(r=>r.values.slice())
+ busy=true;go.disabled=true;status.textContent=tr('Saving…','সেভ হচ্ছে…')
+ try{
+ const b=await commitEntries(dest,chosen)
+ closeDlg()
+ chatSources.delete(c)
+ if(b){
+ const old=c.pos;c.versions.push(b);c.pos=c.versions.length-1
+ c.undoStack??=[];if(old>=0)c.undoStack.push(old);c.redoStack=[]
+ if(c.name==='New chat')c.name=b.name.slice(0,48)
+ log('Rows added',s,{before:old,after:c.pos})
+ }
+ answerChat(s,dest.name+' · '+tr('Rows ','সারি ')+first+'–'+(first+chosen.length-1)+(b?tr(' · Download Excel to save a copy.',' · কপি রাখতে Excel ডাউনলোড করুন।'):tr(' · Written to Excel.',' · এক্সেলে যোগ হয়েছে।')))
+ }catch(e){status.textContent=e.message;go.disabled=false}finally{busy=false}
+ }
+ render()
 }

@@ -209,7 +209,8 @@ function voiceFallback(message){
  }
  info(message)
  $('voiceFallback').hidden=false
- $('helpMic').textContent=bn?'মাইক সহায়তা':'Mic help'
+ $('helpMic').textContent=bn?'অনুমতি':'Permissions'
+ if(typeof micLink==='function')micLink(bn,restricted||/blocked|allow|permission|অনুমতি|মাইক বন্ধ/i.test(message))
 }
 function captureVoice(){
  if(rec)return rec.stop()

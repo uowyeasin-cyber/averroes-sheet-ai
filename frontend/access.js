@@ -142,12 +142,14 @@ function askStorage(){dialog('Save on this device?','<p>Keep chats, workbook ver
 function access(){
  const label=(en,bn)=>isBn()?bn:en
  dialog(label('Permissions & storage','অনুমতি ও স্টোরেজ'),'<div class="prefs"><small>'+label('Permissions are requested when you use a feature.','কোনো কাজের জন্য অনুমতি লাগলে তখনই চাওয়া হবে।')+'</small>'+
- button('voiceAsk',label('Start dictation','মাইক চালু করুন')+'<span>›</span>')+button('micHelp',label('Microphone help','মাইকের অনুমতি')+'<span>›</span>')+
+ button('voiceAsk',label('Microphone','মাইক্রোফোন')+'<span id="micState">'+label('Start','চালু করুন')+'</span>')+
+ button('chooseFiles',label('Photos & documents','ছবি ও ডকুমেন্ট')+'<span>'+label('Select files','ফাইল বাছুন')+'</span>')+
  button('schedule',label('Reminders & alerts','রিমাইন্ডার ও নোটিফিকেশন')+'<span>›</span>')+
  button(remember?'stopSaving':'saveAsk',label('Save on this device','এই ডিভাইসে সেভ')+'<span>'+(remember?label('On','চালু'):label('Off','বন্ধ'))+'</span>')+
  '<details><summary>'+label('Backups & device storage','ব্যাকআপ ও স্টোরেজ')+'</summary><small id="spaceReport"></small>'+
  (remember&&navigator.storage?.persist?button('persist','Request persistent storage'):'')+
  (location.hostname.endsWith('.chatgpt.site')?button('backup','Back up to cloud')+button('retrieve','Restore cloud backup')+button('erase','Delete cloud backup'):'')+button('localcopy','Download backup')+button('readcopy','Open backup')+'</details></div>')
+ checkMicStatus()
  $('spaceReport').textContent=spaceRequest||(new Blob([JSON.stringify(state)]).size/1024).toFixed(1)+' KB in this workspace'
  if(spaceRequest)$('spaceReport').parentElement.open=true
 }

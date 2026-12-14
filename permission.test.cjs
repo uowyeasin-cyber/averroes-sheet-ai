@@ -26,6 +26,12 @@ async function test(){
  run("voiceFallback('Unavailable')");await new Promise(r=>setImmediate(r))
  assert.equal($('localMic').hidden,permission==='denied')
  }
+ const control={dataset:{a:'voiceAsk'}}
+ $('micState').closest=()=>control
+ ctx.navigator.permissions={query:async()=>({state:'denied'})}
+ await run("checkMicStatus()");assert.equal(control.dataset.a,'micHelp');assert.equal(asks,0)
+ ctx.location={hostname:'test.chatgpt.site'}
+ run('micLink(true,true)');assert.equal($('openMicSite').hidden,false)
  await run("action('paste')");assert.equal(reads,1);assert.equal($('msg').value,'ABC')
  assert.equal(alerts,0);await run('enableAlerts()');assert.equal(alerts,1)
  Notification.permission='denied';await run('enableAlerts()');assert.equal(alerts,1)

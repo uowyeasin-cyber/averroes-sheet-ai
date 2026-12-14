@@ -1,8 +1,27 @@
+function micLink(bn,needed){
+ const link=$('openMicSite')
+ if(!link)return
+ const host=globalThis.location?.hostname||''
+ link.hidden=!needed||host==='averroes-sheet-ai.vercel.app'||!host.endsWith('.chatgpt.site')
+ link.textContent=bn?'ওয়েব অ্যাপে খুলুন ↗':'Open web app ↗'
+ link.title=bn?'আলাদা ডিভাইস সেশন। ফাইল আবার বাছুন।':'Separate local session. Select your files again.'
+}
+async function checkMicStatus(){
+ const status=$('micState'),bn=isBn()
+ if(!status)return
+ const block=()=>{status.textContent=bn?'অনুমতি দেখুন':'Check access';status.closest('button').dataset.a='micHelp'}
+ if(micRestricted())return block()
+ try{
+ const p=await navigator.permissions.query({name:'microphone'})
+ if(status!==$('micState'))return
+ if(p.state==='denied')return block()
+ status.textContent=p.state==='granted'?(bn?'চালু · বলুন':'Allowed · Speak'):(bn?'অনুমতি দিন':'Allow')
+ }catch{}
+}
 function micHelp(){
  const bn=isBn()
- dialog(bn?'মাইকের অনুমতি':'Microphone access',
- '<ol class="steps">'+(bn?'<li>অ্যাপের ভেতর অনুমতি না এলে লিংকটি Chrome-এ খুলুন।</li><li>Chrome → Settings → Site settings → Microphone থেকে এই সাইটে Allow দিন।</li><li>প্রয়োজনে ফোনের Settings → Apps → Chrome → Permissions → Microphone চালু করুন।</li>':'<li>If the in-app browser has no prompt, open this page in Chrome.</li><li>In Chrome, check Settings → Site settings → Microphone. Allow this site.</li><li>On Android, also check Settings → Apps → Chrome → Permissions → Microphone.</li>')+'</ol>'+
- button('voiceAsk',bn?'আবার চেষ্টা করুন':'Try again','','dark')+button('keyboardVoice',bn?'কিবোর্ড':'Use keyboard')+(mixedAvailable()?button('autoSpeech',bn?'অডিও ফাইল':'Use a recording'):''))
+ const hint=bn?'ব্রাউজারে সাইটের নামের পাশে সেটিংস → অনুমতি → মাইক্রোফোন → Allow বাছুন। ফোনেও ব্রাউজারের মাইক চালু রাখুন।':'In your browser, open site controls beside the address → Permissions → Microphone → Allow. Check the browser’s microphone permission on your phone too.'
+ dialog(bn?'মাইকের অনুমতি':'Microphone access','<p>'+hint+'</p>'+button('voiceAsk',bn?'আবার চেষ্টা করুন':'Try again','','dark')+button('keyboardVoice',bn?'কিবোর্ড':'Use keyboard'))
 }
 async function pasteClipboard(){
  const box=$('msg'),old=box.value,current=chat()
