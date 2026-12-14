@@ -62,6 +62,41 @@ async function test(){
  let data=new Float32Array(52000);data[token]=2;languagePrompt([[50258]],{data})
  assert.equal(data[token],0);assert.equal(data[10],-Infinity)
  }
+ assert(run("voiceNoise('come on, come on, come on, come on, come')"))
+ assert(run("voiceNoise('দাও তো। দাও তো। দাও তো। দাও তো।')"))
+ assert(!run("voiceNoise('চা, কফি, দুধ, পানি, আটা, চিনি')"))
+ const {transcribe,loopedTokens}=await import('./frontend/speech/detect.mjs')
+ const cycle=[50258,50259,50359,50363,...Array(5).fill([13,29,75]).flat()]
+ assert(loopedTokens(cycle));assert(!loopedTokens(cycle.slice(0,10)))
+ const bad=await transcribe(async(_,o)=>{
+ const scores={data:new Float32Array(52000)}
+ o.logits_processor.at(-1)([cycle],scores)
+ assert.equal(scores.data[10],-Infinity);assert.equal(scores.data[50257],0)
+ return {text:'come on, come on, come on, come on'}
+ },samples,()=>{})
+ assert(bad.uncertain)
+ let Worklet
+ const messages=[]
+ vm.runInNewContext(fs.readFileSync('frontend/speech/phrases.mjs','utf8'),{sampleRate:16000,registerProcessor:(name,ctor)=>{Worklet=ctor},AudioWorkletProcessor:class{constructor(){this.port={postMessage:p=>messages.push(p)}}}})
+ const instance=new Worklet()
+ for(let i=0;i<210;i++)instance.process([[new Float32Array(128).fill(i<100?.15:0)]])
+ assert.equal(messages.length,1);assert(!messages[0].final)
+ instance.port.onmessage();assert(messages.at(-1).final)
+ let listener,record
+ ctx.MediaRecorder=class{constructor(){record=this}start(){this.state='recording'}stop(){this.state='inactive';queueMicrotask(()=>{this.ondataavailable({data:new Blob(['audio'])});this.onstop()})}}
+ ctx.phraseChannel=async cb=>{listener=cb;return {start(){},finish(){cb({data:new Float32Array(),final:true})},close(){}}}
+ const base=$('msg').value
+ await run('captureMixed()')
+ listener(messages[0])
+ worker.onmessage({data:{text:'আমার sales',phrase:true}})
+ assert.equal($('msg').value,base+' আমার sales');assert(ctx.rec)
+ run('rec.stop()');await Promise.resolve();unlocked();assert.equal(sent,1)
+ assert.equal($('msg').value,base+' আমার sales')
+ await run('captureMixed()');listener(messages[0]);worker.onmessage({data:{text:'come on, '.repeat(50),phrase:true}})
+ await run("action('send')");await Promise.resolve();unlocked();assert.equal(sent,1);assert.equal($('msg').value,base+' আমার sales')
+ assert.equal($('retryBn').hidden,false)
+ await run('captureMixed()');listener(messages[0]);worker.onmessage({data:{text:'temporary',phrase:true}})
+ run('cancelVoice()');unlocked();assert.equal($('msg').value,base+' আমার sales')
  console.log('Live draft, stop, cancel, fallback, mixed input and action switching passed')
 }
 test().catch(e=>{console.error(e);process.exitCode=1})

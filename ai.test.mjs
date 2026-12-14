@@ -262,3 +262,45 @@ await vm.runInContext(String.raw`
 })()
 `,harness)
 console.log('Bilingual range edits, overlap, insert, cancel, formula and size guards passed')
+const deviceContext=vm.createContext({
+ assert,document:{querySelector:()=>true},location:{protocol:'https:',hostname:'example.vercel.app',pathname:'/'},
+ navigator:{onLine:true},window:{addEventListener(){}},queueMicrotask,TextDecoder,structuredClone,Response,
+ fetch:async(url,opts)=>{
+ assert.equal(url,'https://openrouter.ai/api/v1/chat/completions')
+ assert.equal(opts.headers.Authorization,'Bearer session-test')
+ assert.equal(opts.credentials,'omit')
+ assert.equal(JSON.parse(opts.body).model,'openrouter/free')
+ assert(!opts.body.includes('session-test'))
+ return Response.json({choices:[{message:{content:'reply'},finish_reason:'stop'}]})
+ }
+})
+for(const n of ['engine','memory','assistant'])vm.runInContext(js(n),deviceContext)
+await vm.runInContext(String.raw`
+(async()=>{
+ assert.equal(spokenRequest('Please set cell C two to five.'),'Set C2 to 5')
+ assert.equal(spokenRequest('সেল B দুই এ ২৫ বসাও।'),'Set B2 to 25')
+ assert.equal(spokenRequest('Copy A two through B five to D two.'),'Copy A2:B5 to D2')
+ assert.equal(spokenRequest('Please explain this amount.'),'Please explain this amount.')
+ const reply=await cloudCall({provider:'freeRouter',token:'session-test',model:'anything',messages:[]})
+ assert.equal(reply.text,'reply')
+ let stored
+ deviceDB={transaction(){
+ const tx={abort(){tx.onabort()},objectStore:()=>({get(){
+ const req={result:stored}
+ queueMicrotask(()=>{req.onsuccess();if(!deviceConflict)tx.oncomplete()})
+ return req
+ },put(record){stored=record}})}
+ return tx
+ }}
+ await deviceTransaction()
+ await deviceTransaction('first draft')
+ assert.equal(deviceRecord,'first draft')
+ deviceRecord=null;await deviceTransaction()
+ assert.equal(deviceRecord,'first draft')
+ stored={rev:stored.rev+1,body:'another tab'}
+ await assert.rejects(deviceTransaction('stale draft'))
+ assert.equal(stored.body,'another tab')
+ assert(deviceConflict)
+})()
+`,deviceContext)
+console.log('Device reload, concurrent edit protection, spoken instructions, free-only request checks passed')

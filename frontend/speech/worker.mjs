@@ -14,12 +14,13 @@ async function prepare(){
  if(p.status==='progress'&&p.total>1e7)postMessage({loading:Math.round(p.progress),file:p.file.includes('encoder')?'Encoder':'Decoder'})
  }})
 }
-self.onmessage=async e=>{
- try{
+let pending=Promise.resolve()
+self.onmessage=({data})=>{
+ pending=pending.then(async()=>{
  engine??=prepare()
  const model=await engine
- if(!e.data.audio)return postMessage({ready:true})
- const text=await transcribe(model,e.data.audio,(index,count)=>postMessage({index,count}))
- postMessage({text})
- }catch{postMessage({error:true})}
+ if(!data.audio)return postMessage({ready:true})
+ const result=await transcribe(model,data.audio,(index,count,partial)=>postMessage({index,count,partial}),data.locale)
+ postMessage({...result,phrase:data.phrase})
+ }).catch(()=>postMessage({error:true}))
 }

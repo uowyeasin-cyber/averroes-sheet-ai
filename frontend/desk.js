@@ -5,7 +5,7 @@ document.querySelectorAll('[data-i]').forEach(e=>{e.innerHTML=icon(e.dataset.i);
 const identity=document.querySelector?.('meta[name="sheet-user"]')
 let key='sheetDesk3' ,email='',state,rec,busy=false
 const fresh=()=>({name:'New chat',events:[],versions:[],pos:-1,text:'',links:[]}),chat=()=>state.chats[state.id],book=()=>chat().versions[chat().pos],now=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})
-function load(){disconnectSpeech();resetAI();let data,corrupt=false;try{data=JSON.parse(readSafe(key)||'null');if(data&&(!Array.isArray(data.chats)||!data.chats[data.id]||!data.chats.every(c=>['events','versions','links'].every(k=>Array.isArray(c[k])))))throw Error()}catch{corrupt=true;data=null;info('Saved data could not be read. Open a backup before saving.')}state=data?.chats?.[data.id]?data:{chats:[fresh()],id:0,name:'',theme:true,lang:mixedAvailable()&&typeof MediaRecorder!=='undefined'?'auto':'en-US',memory:true,quotes:true};if(!state.appearance){state.theme=true;state.appearance=2}remember=!corrupt&&(readSafe(key+'.access')==='yes'||(!readSafe(key+'.access')&&!!readSafe(key)));$('lang').value=state.lang;draw()}
+function load(){disconnectSpeech();resetAI();let data,corrupt=false;try{data=JSON.parse((deviceDB?deviceRecord:null)||readSafe(key)||'null');if(data&&(!Array.isArray(data.chats)||!data.chats[data.id]||!data.chats.every(c=>['events','versions','links'].every(k=>Array.isArray(c[k])))))throw Error()}catch{corrupt=true;data=null;info('Saved data could not be read. Open a backup before saving.')}state=data?.chats?.[data.id]?data:{chats:[fresh()],id:0,name:'',theme:true,lang:mixedAvailable()&&typeof MediaRecorder!=='undefined'?'auto':'en-US',memory:true,quotes:true};if(!state.appearance){state.theme=true;state.appearance=2}remember=!deviceUnavailable&&!corrupt&&(readSafe(key+'.access')==='yes'||(!readSafe(key+'.access')&&(!!deviceDB||!!readSafe(key))));$('lang').value=state.lang;draw()}
 let saveTimer
 function scheduleDraftSave(){
  clearTimeout(saveTimer)
@@ -17,10 +17,11 @@ function save(){
  clearTimeout(saveTimer)
  if(window.queueSync)$('note').textContent='Sync active · Keep this tab open while saving'
  if(!remember){if(!window.queueSync)$('note').textContent='Session only · Enable saving in Access & storage';return}
+ if(deviceDB)return flushDevice()
  try{localStorage.setItem(key,JSON.stringify(state));$('note').textContent='Saved on this device · Review amounts before use'}catch{$('note').textContent='Storage full or blocked · Download now'}
 }
 const info=t=>{$('clarify').hidden=true;$('status').textContent=t}
-function log(label,text='',more={}){chat().events.push({label,text,at:Date.now(),time:now(),date:new Date().toLocaleDateString(),...more});save()}
+function log(label,text='',more={}){chat().events.push({label,text,at:Date.now(),time:now(),date:new Date().toLocaleDateString(),...more});scheduleDraftSave()}
 const button=(a,t,i='',cl='')=>'<button class="'+cl+'" data-a="'+a+'" data-id="'+i+'">'+t+'</button>'
 function dialog(title,content){$('modal').innerHTML='<div class="row"><h3>'+esc(title)+'</h3>'+button('close','✕')+'</div>'+content;$('modal').showModal()}
 function closeDlg(){$('modal').close()}
@@ -62,7 +63,9 @@ function stage(b,cmd){
 }
 function send(){
  if(rec||busy||aiBusy)return
- let c=chat(),s=$('msg').value.trim();if(queuedFiles.has(c)){detectLanguage(s);return submitFiles(s)}if(!s){if(chatSources.has(c))info('Ask a question about the attachment.');return}detectLanguage(s);save();if($('greeting'))showSlide();
+ let c=chat(),s=$('msg').value.trim()
+ if(!/[\n\t]/.test(s)&&loopingSpeech(s)&&!/^\s*(?:add row|append|create .+ columns?) /i.test(s))return info(isBn()?'একই কথা বারবার এসেছে। লেখাটি ঠিক করে পাঠান।':'Repeated phrase detected. Check the draft before sending.')
+ if(queuedFiles.has(c)){detectLanguage(s);return submitFiles(s)}if(!s){if(chatSources.has(c))info('Ask a question about the attachment.');return}detectLanguage(s);scheduleDraftSave();if($('greeting'))showSlide();
  info('')
  if(!c.pending&&s.includes('\n')&&!chatSources.has(c)){
  const lines=s.split('\n'),cmd=lines.at(-1).trim()
@@ -77,6 +80,7 @@ function send(){
  }catch(e){return info(e.message)}
  }
  }
+ if(!/[\n\t]/.test(s))s=spokenRequest(s)
  if(!c.pending&&book()&&chatSources.get(c)?.current===false&&inspectCells(s)?.value!==undefined){
  try{return stage(run(s,book()),s)}catch(e){return info(e.message)}
  }
@@ -126,6 +130,7 @@ const demo='Create Sales with columns Date, Item, Qty, Amount\n2026-12-12, Coffe
 function examples(){dialog('Try a command','<small>Select a command, edit it, then send.</small>'+['Copy A2:B5 to D2','Set C2:C5 to 25','Insert row 3','Insert column B','Append to sheet','Append to active sheet','আগের শিটে এন্ট্রি করো','Make a PDF','Find Coffee','What is in C2?','Active sheet: Set C2 to 25','Undo Excel','Total Sales','Sort by Sales highest first','Average Expenses','Open Excel','Create 5 columns and 10 rows from receipts, company West Market, category Supplies, location Boston',demo,'Create Inventory with columns Product, Price, Stock','Sales নামে ফাইল তৈরি করো কলাম নাম, দাম, সংখ্যা','Set D2 to 12.50','Row 2 Amount = 25','B2 এ চা বসাও','Add column Tax','Rename file Daily Sales',state.memory&&state.headers?'Create Report with columns '+state.headers:''].filter(Boolean).map(t=>'<button data-a="example" style="white-space:pre-wrap">'+esc(t)+'</button>').join(''))}
 async function action(a,id='',el){
  let i=Number(id),c=chat(),b=book(),[x,y]=String(id).split(',').map(Number)
+ if(a==='installDevice')return installDevice()
  if(a==='dropFile'&&!busy){
  const files=queuedFiles.get(c);if(!files)return
  files.splice(i,1);if(!files.length)queuedFiles.delete(c)
@@ -210,7 +215,7 @@ async function action(a,id='',el){
  localStorage.sheetUseChrome='1';email=user.email;key='sheetDesk3.'+user.id;load();profile();break}
  case 'guest':if(!remember&&chat().events.length&&!confirm('Leave this unsaved session?'))return;localStorage.removeItem('sheetUseChrome');email='';key='sheetDesk3';load();profile();break
  case 'name':ask('Display name',state.name,t=>{state.name=t.slice(0,28);draw()});break
- case 'localAnswer':if(!aiBusy&&mixedAvailable()){assistantSession={provider:'local'};$('aiLabel').textContent='AI · Qwen';send()}break
+ case 'localAnswer':if(!aiBusy&&mixedAvailable()){if(deviceEdition){state.useLocalModel=true;save()}assistantSession={provider:'local'};$('aiLabel').textContent='AI · Qwen';send()}break
  case 'reviewSource':reviewSource();break
  case 'removeSource':$('clarify').hidden=true;chatSources.delete(c);sourceBadge();info('');break
  case 'asData':try{stage(run('Add row '+$('msg').value,book()),$('msg').value)}catch(e){info(e.message)}break
@@ -224,7 +229,7 @@ async function action(a,id='',el){
  case 'theme':case 'memory':case 'quotes':state[a]=!state[a];if(!state.memory)delete state.headers;draw();settings();break
  case 'links':dialog('Linked chats','<small>Pin a shortcut without mixing the data.</small>'+state.chats.map((v,j)=>j===state.id?'':button('link',(c.links.includes(j)?'✓ ':'')+esc(v.name),j)).join(''));break
  case 'link':c.links=c.links.includes(i)?c.links.filter(v=>v!==i):c.links.concat(i);closeDlg();draw();break
- case 'clear':if(window.queueSync)return info('Pause sync before clearing this device.');if(confirm('Delete all local chats and workbooks for this profile?')){forgetSync();localStorage.removeItem(key);localStorage.removeItem(key+'.access');load();closeDlg()}break
+ case 'clear':if(window.queueSync)return info('Pause sync before clearing this device.');if(confirm('Delete all local chats and workbooks for this profile?')){forgetSync();if(deviceEdition)await clearDevice();localStorage.removeItem(key);localStorage.setItem(key+'.access','no');load();closeDlg()}break
  }
 }
 function profile(){
@@ -289,6 +294,17 @@ document.ondragover=e=>e.preventDefault()
 document.ondrop=e=>{e.preventDefault();if(!$('modal').open){if(e.dataTransfer.files.length)intake(e.dataTransfer.files);else insertDraft(e.dataTransfer.getData('text/plain'))}}
 document.onpaste=handlePaste
 async function start(){
+ if(globalThis.navigator)installState()
+ if(deviceEdition){
+ document.body.inert=true
+ await openDevice()
+ document.body.inert=false
+ load()
+ if(state.useLocalModel&&remember&&mixedAvailable()){assistantSession={provider:'local'};$('aiLabel').textContent='AI · Qwen'}
+ if(deviceUnavailable)info('Device storage unavailable. Session only. Download your work before closing.')
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&remember)save()})
+ return
+ }
  if(identity){
  key='sheetDesk3.account.'+identity.content
  email=decodeURIComponent(identity.dataset.email)||'Signed in'

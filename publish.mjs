@@ -8,7 +8,7 @@ fs.cpSync('frontend',output,{recursive:true,filter:f=>!f.endsWith('.zip')})
 const html=read('frontend/index.html')
  .replace('<title>', '<meta name="sheet-local-web" content="1"><title>')
  .replace('<button data-a="shareApp"', '<a href="SheetAI.xml" download style="color:inherit;padding:12px">Download Excel add-in</a><a href="SheetAI-local.zip" download style="color:inherit;padding:12px">Download local app</a><a target="_blank" rel="noopener" href="https://averroes-sheet-ai-ya7.brightgeode2048.chatgpt.site/" style="color:inherit;padding:12px">Cloud workspace ↗</a><button hidden data-a="shareApp"')
- .replace('<div id="note"', '<small style="display:block;text-align:center;opacity:.8">Free · Device only · No API key</small><div id="note"')
+ .replace('<div id="note"', '<small style="display:block;text-align:center;opacity:.8">Device storage · Online AI optional</small><div id="note"')
 write('index.html',html)
 write('pane.html',html.replace('<title>','<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script><title>'))
 write('SheetAI.xml',read('Excel/SheetAI.xml').replaceAll('https://localhost:3443',base).replace('3.0.1.0','3.1.0.0'))
@@ -36,3 +36,24 @@ for(const f of fs.readdirSync(output,{recursive:true})){
  entries['app/'+f]=data
 }
 fs.writeFileSync(output+'SheetAI-local.zip',zipSync(entries,{level:5}))
+
+// Only the public device edition gets an offline shell. Never cache APIs or personal data.
+const assets=['/','/index.html','/desk.css','/app.webmanifest','/icon192.png','/icon512.png',...Array.from(html.matchAll(/<script src="([^"]+)"/g),m=>'/'+m[1]).filter(f=>f!=='/release.js')]
+write('device-sw.js',`
+const version='sheet-public-'+${JSON.stringify(read(output+"release.js").split('"')[1])}
+const paths=${JSON.stringify(assets)}
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+ const cache=await caches.open(version)
+ await cache.addAll(paths.map(path=>new Request(path,{cache:'reload',credentials:'omit'})))
+ await self.skipWaiting()
+})()))
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ for(const key of await caches.keys())if(key.startsWith('sheet-public-')&&key!==version)await caches.delete(key)
+ await self.clients.claim()
+})()))
+self.addEventListener('fetch',event=>{
+ const req=event.request,url=new URL(req.url)
+ if(req.method!=='GET'||url.origin!==location.origin||url.search||!paths.includes(url.pathname))return
+ event.respondWith(fetch(req).catch(async()=>await (await caches.open(version)).match(url.pathname)||Response.error()))
+})
+`)

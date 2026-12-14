@@ -1,7 +1,19 @@
 // Keep source text and recognition hypotheses out of workbook commands.
+// Reject repeated phrases across punctuation and recognition result boundaries.
+function loopingSpeech(s){
+ const words=s.normalize('NFC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)||[]
+ for(let n=1;n<=Math.min(12,Math.floor(words.length/4));n++){
+ let same=0
+ for(let i=n;i<words.length;i++){
+ same=words[i]===words[i-n]?same+1:0
+ if(same>=n*(n===1?5:3))return true
+ }
+ }
+ return false
+}
 function voiceNoise(s){
  const t=s.trim(),letters=t.match(/[\p{L}\p{N}\p{M}]/gu)||[]
- return !letters.length||/[-–—_]{4,}|([a-z])\1{5,}|\b(\w+)\b(?:\s+\1\b){4,}/i.test(t)||letters.length*2<t.replace(/\s/g,'').length
+ return !letters.length||loopingSpeech(t)||/[-–—_]{4,}|([a-z])\1{5,}|\b(\w+)\b(?:\s+\1\b){4,}/i.test(t)||letters.length*2<t.replace(/\s/g,'').length
 }
 function photoFields(t){
  const lines=digits(t).split(/\r?\n/).map(s=>s.trim()).filter(Boolean)
@@ -246,12 +258,15 @@ function captureVoice(){
  try{r.abort()}catch{}
  if(active!==chat()||source!==state)return
  box.value=original;box.style.height=oldHeight;info('')
+ const submit=typeof sendAfterVoice!=='undefined'&&sendAfterVoice===session
+ if(submit)sendAfterVoice=null
  if(!keep)return
+ if(loopingSpeech(heard))return voiceFallback(bn?'একই কথা বারবার এসেছে। আবার বলুন।':'Repeated speech ignored. Your draft is unchanged.')
  if(!heard)return voiceFallback(message||silent)
  box.value=[original.trimEnd(),heard].filter(Boolean).join(' ')
  box.dispatchEvent(new Event('input',{bubbles:true}))
  info(message)
- if(typeof sendAfterVoice!=='undefined'&&sendAfterVoice===session){sendAfterVoice=null;queueMicrotask(()=>{if(chat()===active&&!rec)send()})}
+ if(submit&&!message)queueMicrotask(()=>{if(chat()===active&&!rec)send()})
  }
  rec=session
  $('voiceFallback').hidden=true;$('voiceBar').hidden=false
@@ -278,10 +293,11 @@ function captureVoice(){
  const text=(bn&&options.find(x=>/[ঀ-৿]/.test(x)))||options[0]
  if(text)parts.push(text)
  }
- if(!parts.length)return
+ if(!parts.length){if(Array.from(e.results).some(r=>r.isFinal&&loopingSpeech(r[0]?.transcript||''))){heard='';finish(true,bn?'একই কথা বারবার এসেছে। আবার বলুন।':'Repeated speech ignored. Try again.')}return}
  roundText=parts.join(' ')
  lastResult=Date.now()
  heard=[prefix,roundText].filter(Boolean).join(' ')
+ if(loopingSpeech(heard))return finish(true)
  box.value=[original.trimEnd(),heard].filter(Boolean).join(' ')
  box.style.height='auto';box.style.height=box.scrollHeight+'px';box.scrollTop=box.scrollHeight
  if(!stopping){

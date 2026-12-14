@@ -12,6 +12,24 @@ function mixedFile(){
  picker.onchange=()=>{let f=picker.files[0];if(f&&!rec&&!busy)captureMixed(f)}
  picker.click()
 }
+async function phraseChannel(onphrase){
+ const Audio=window.AudioContext||window.webkitAudioContext
+ if(!Audio||!globalThis.AudioWorkletNode)return null
+ let ctx
+ try{
+ ctx=new Audio({sampleRate:16000})
+ if(ctx.sampleRate!==16000||!ctx.audioWorklet)throw Error()
+ await Promise.all([ctx.resume(),ctx.audioWorklet.addModule('./speech/phrases.mjs')])
+ if(ctx.state!=='running')throw Error()
+ const node=new AudioWorkletNode(ctx,'sheet-phrases',{channelCount:1,channelCountMode:'explicit'})
+ node.port.onmessage=({data})=>onphrase(data)
+ return {
+ start(stream){ctx.createMediaStreamSource(stream).connect(node);node.connect(ctx.destination)},
+ finish(){node.port.postMessage('finish')},
+ close(){node.port.onmessage=null;node.disconnect();ctx.close().catch(()=>{})}
+ }
+ }catch{ctx?.close().catch(()=>{});return null}
+}
 function watchSpeech(){
  const Audio=window.AudioContext||window.webkitAudioContext
  let ctx,analyser,data,last=0,frames=0
@@ -31,12 +49,12 @@ function watchSpeech(){
  let energy=0
  for(const v of data)energy+=v*v
  if(energy/data.length>0.0001){last=ms;frames++}
- return frames>=3&&ms-last>=5000
+ return frames>=3&&ms-last>=3200
  },
  close(){if(ctx){ctx.close().catch(()=>{});ctx=null;analyser=null}}
  }
 }
-async function captureMixed(file,account=null){
+async function captureMixed(file,account=null,locale='auto'){
  clearRetryClip()
  let savedClip,loading='',modelError=false
  const controller=account?new AbortController():null
@@ -45,11 +63,49 @@ async function captureMixed(file,account=null){
  let source=state,active=chat(),recorder,stream,interval,deadline,stopped=false,ended=false,decoding=false,started=0
  const monitor=file?null:watchSpeech()
  const parts=[],box=$('msg')
+ const original=box.value,oldHeight=box.style.height
+ let preparing=null,channel=null,waiting=0,flushed=false,received=false,uncertain=false,fragments=[],flushTimer
+ const preview=text=>{
+ if(ended||active!==chat()||state!==source||!text||voiceNoise(text))return
+ box.value=[original.trimEnd(),text].filter(Boolean).join(' ')
+ box.style.height='auto';box.style.height=box.scrollHeight+'px';box.scrollTop=box.scrollHeight
+ }
+ function complete(){
+ if(!flushed||waiting||!savedClip||ended)return
+ const text=fragments.join(' ').trim()
+ if(uncertain&&text&&!voiceNoise(text)){
+ if(typeof sendAfterVoice!=='undefined'&&sendAfterVoice===session)sendAfterVoice=null
+ end('',text);voiceFallback(isBn()?'কিছু অংশ অস্পষ্ট। লেখাটি যাচাই করুন।':'Partial transcript. Check before sending.');return
+ }
+ if(uncertain||voiceNoise(text))return end(isBn()?'কিছু শব্দ স্পষ্ট নয়। রেকর্ডিং আবার পড়ুন।':'Unclear or repeated speech. Retry this audio or use the keyboard mic.')
+ end('',text)
+ }
+ function onphrase({data,final}){
+ if(ended||!channel||modelError||!speechWorker)return
+ if(data.length){
+ waiting++;received=true
+ speechWorker.postMessage({audio:data,phrase:true,locale},[data.buffer])
+ }
+ if(final){
+ flushed=true;clearTimeout(flushTimer);channel.close();channel=null
+ if(!received&&savedClip)return decode(savedClip)
+ complete()
+ }
+ }
  const session={cancel:()=>end(),stop(){
  if(stopped)return
  stopped=true
  if(!recorder)return end()
- clearInterval(interval);info('Preparing audio…');$('finishVoice').hidden=true
+ clearInterval(interval);info(isBn()?'লেখা প্রস্তুত হচ্ছে…':'Finishing transcript…');$('finishVoice').hidden=true
+ if(channel){
+ channel.finish()
+ flushTimer=setTimeout(()=>{
+ if(ended||flushed)return
+ channel?.close();channel=null
+ if(received)return end('Recording interrupted. Retry the audio.')
+ if(savedClip)decode(savedClip)
+ },1500)
+ }
  try{recorder.stop()}catch{return end('Recording stopped. Please retry.')}
  release();watch(5000)
  }}
@@ -57,21 +113,24 @@ async function captureMixed(file,account=null){
  function release(){monitor?.close();stream?.getTracks().forEach(t=>t.stop())}
  function end(problem='',text=''){
  if(ended)return
- ended=true;controller?.abort();clearTimeout(deadline);clearInterval(interval)
+ ended=true;preparing?.close();preparing=null;clearTimeout(flushTimer);channel?.close();channel=null;controller?.abort();clearTimeout(deadline);clearInterval(interval)
  if(recorder?.state==='recording')try{recorder.stop()}catch{}
  release()
- if(!text&&!account)unloadSpeech()
+ if(!text&&!account&&(!problem||modelError||waiting||problem.includes('timed out')))unloadSpeech()
  else voiceExpiry=setTimeout(unloadSpeech,120000)
  if(rec!==session)return
+ const submit=typeof sendAfterVoice!=='undefined'&&sendAfterVoice===session
+ if(submit)sendAfterVoice=null
  rec=null;$('mic').classList.remove('on');$('voiceBar').hidden=true;$('finishVoice').hidden=false;box.readOnly=false
  if(source!==state||active!==chat())return
  info('')
+ box.value=original;box.style.height=oldHeight
  if(problem){voiceFallback(problem);retryClip(savedClip,active,account);return}
  if(text){
  box.value=[box.value.trimEnd(),text].filter(Boolean).join(' ')
  box.dispatchEvent(new Event('input',{bubbles:true}))
  info('')
- if(typeof sendAfterVoice!=='undefined'&&sendAfterVoice===session){sendAfterVoice=null;queueMicrotask(()=>{if(chat()===active&&!rec)send()})}
+ if(submit)queueMicrotask(()=>{if(chat()===active&&!rec)send()})
  }
  }
  async function decode(blob){
@@ -104,7 +163,7 @@ async function captureMixed(file,account=null){
  if(peak<0.001)return end('Audio is silent. Check the microphone or choose a different clip.')
  if(peak<0.25){const gain=Math.min(12,0.65/peak);for(let i=0;i<samples.length;i++)samples[i]*=gain}
  if(modelError||!speechWorker)return end('Voice model unavailable. Check your connection and tap Retry recording.')
- speechWorker.postMessage({audio:samples},[samples.buffer])
+ speechWorker.postMessage({audio:samples,locale},[samples.buffer])
  }catch{end('Could not decode audio. Try a WAV or MP3 file.')}
  }
  rec=session;clearTimeout(voiceExpiry);box.readOnly=true
@@ -114,12 +173,29 @@ async function captureMixed(file,account=null){
  info('Starting…');watch(30000)
  try{
  if(!file){
+ let accepting=true
+ const ready=account?null:phraseChannel(onphrase).then(v=>{if(!accepting||ended){v?.close();return null}preparing=v;return v})
  stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}})
  if(ended){release();return}
+ if(ready){
+ channel=await Promise.race([ready,new Promise(resolve=>setTimeout(()=>resolve(null),700))])
+ accepting=false;preparing=null
+ if(ended){channel?.close();release();return}
+ if(channel)try{channel.start(stream)}catch{channel.close();channel=null}
+ }
  monitor.connect(stream)
  recorder=new MediaRecorder(stream,{audioBitsPerSecond:64000})
  recorder.ondataavailable=e=>{if(!ended&&e.data.size)parts.push(e.data)}
- recorder.onstop=()=>{clearInterval(interval);release();decode(new Blob(parts,{type:recorder.mimeType}))}
+ recorder.onstop=()=>{
+ clearInterval(interval);release()
+ if(ended)return
+ savedClip=new Blob(parts,{type:recorder.mimeType})
+ if(!channel&&!received)return decode(savedClip)
+ if(modelError||!speechWorker)return end('Voice model offline. Retry the recording.')
+ decoding=true;watch(180000)
+ if(!stopped&&channel)channel.finish()
+ complete()
+ }
  recorder.onerror=()=>end('Recording failed. Try a voice file or keyboard dictation.')
  recorder.start();started=Date.now()
  const tick=()=>{
@@ -127,7 +203,7 @@ async function captureMixed(file,account=null){
  if(secs>=180||monitor.paused(Date.now()-started))return session.stop()
  info((account?aiProviders[account.provider]:'শুনছি · Listening')+' · '+secs+'s'+loading)
  }
- tick();interval=setInterval(tick,500);watch(185000)
+ tick();interval=setInterval(tick,250);watch(185000)
  }
  if(account)return file?decode(file):undefined
  speechWorker??=new Worker('./speech/worker.mjs',{type:'module'})
@@ -142,8 +218,16 @@ async function captureMixed(file,account=null){
  if(data.error)return failModel()
  if(data.ready){globalThis.speechReady=true;loading='';$('voiceNotice').hidden=true;return}
  if(data.loading!==undefined)loading=' · '+data.file+' '+data.loading+'%'
+ if(data.partial)preview([...fragments,data.partial].join(' '))
  if(data.text!==undefined){
  const t=data.text.trim()
+ if(data.phrase){
+ waiting--
+ if(data.uncertain||voiceNoise(t)||loopingSpeech([...fragments,t].join(' ')))uncertain=true
+ else{fragments.push(t);preview(fragments.join(' '))}
+ return complete()
+ }
+ if(data.uncertain)return end('Unclear or repeated speech. Retry the audio.')
  return !t||voiceNoise(t)?end('No clear speech detected. Try again closer to the microphone.'):end('',t)
  }
  if(!decoding)return
@@ -160,6 +244,7 @@ function clearRetryClip(){
  clearTimeout(retryTimeout)
  const b=$('retryClip')
  if(b){b.hidden=true;b.onclick=null}
+ for(const id of ['retryBn','retryEn']){const el=$(id);if(el){el.hidden=true;el.onclick=null}}
 }
 window.clearRetryClip=clearRetryClip
 function retryClip(blob,active,account){
@@ -170,6 +255,13 @@ function retryClip(blob,active,account){
  b.onclick=()=>{
  clearRetryClip()
  if(active===chat()&&!rec&&!busy)captureMixed(blob,account&&typeof voiceAccount!=='undefined'&&voiceAccount===account?account:null)
+ }
+ if(!account){
+ for(const [id,lang] of [['retryBn','bn'],['retryEn','en']]){
+ const el=$(id);if(!el)continue
+ el.hidden=false;el.onclick=()=>{if(active===chat()&&!rec&&!busy)captureMixed(blob,null,lang)}
+ }
+ b.hidden=true
  }
  retryTimeout=setTimeout(clearRetryClip,120000)
 }

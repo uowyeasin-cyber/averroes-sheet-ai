@@ -8,6 +8,16 @@ function resetAI(){
  $('aiLabel').textContent='AI models';$('shareApp').hidden=!hostedKit()
 }
 async function cloudCall(data,signal,onText){
+ if(data.provider==='freeRouter'){
+ if(!deviceEdition||!data.token)throw Error('Connect your OpenRouter key first.')
+ if(navigator.onLine===false)throw Error('Offline. Your draft stays here. Reconnect or use local AI.')
+ const res=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+data.token,'Content-Type':'application/json'},credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal,body:JSON.stringify({model:'openrouter/free',messages:data.messages,stream:!!data.stream,max_tokens:1200})})
+ if(!res.ok)throw Error(res.status===401?'Check your OpenRouter API key.':res.status===429?'Free AI limit reached. Retry later or switch to local AI.':'Free AI unavailable. Try again or switch to local AI.')
+ if(onText&&res.headers.get('content-type')?.includes('text/event-stream'))return readAnswerStream(res,onText)
+ const result=(await res.json()).choices?.[0]
+ if(result?.finish_reason!=='stop'||typeof result.message?.content!=='string')throw Error('Incomplete AI response. No changes made.')
+ return {text:result.message.content}
+ }
  for(let attempt=0;attempt<2;attempt++){
  const r=await fetch('/api/plan',{method:'POST',headers:{'Content-Type':'application/json','X-Sheet-Action':'plan'},body:JSON.stringify(data),signal,redirect:'error'})
  if(attempt===0&&!signal.aborted){
@@ -19,13 +29,18 @@ async function cloudCall(data,signal,onText){
  return r.json()
  }
 }
+function assistantName(id){return id==='freeRouter'?'OpenRouter Free':aiProviders[id]}
 function modelMenu(){
- dialog('AI models','<div class="prefs aiPrefs"><label>AI assistant<select id="provider"><option value="">Built-in commands · Free</option>'+(mixedAvailable()?'<option value="local">Qwen 2.5 · On device</option>':'')+(hostedKit()?Object.entries(aiProviders).map(([id,name])=>'<option value="'+id+'">'+name+'</option>').join(''):'')+'</select></label><div id="modelFields"></div><small id="aiError" role="status"></small><button class="dark" id="useModel">Use for this session</button></div>')
+ dialog('AI models','<div class="prefs aiPrefs"><label>AI assistant<select id="provider"><option value="">Built-in commands · Free</option>'+(mixedAvailable()?'<option value="local">Qwen 2.5 · On device</option>':'')+(deviceEdition&&location.protocol==='https:'?'<option value="freeRouter">Online · OpenRouter Free</option>':'')+(hostedKit()?Object.entries(aiProviders).map(([id,name])=>'<option value="'+id+'">'+name+'</option>').join(''):'')+'</select></label><div id="modelFields"></div><small id="aiError" role="status"></small><button class="dark" id="useModel">Use model</button></div>')
  const provider=$('provider'),fields=$('modelFields'),err=$('aiError')
  provider.value=aiMode()||''
  provider.onchange=()=>{
  const id=provider.value
  err.textContent=''
+ if(id==='freeRouter'){
+ fields.innerHTML='<a target="_blank" rel="noopener noreferrer" href="https://openrouter.ai/keys">Get an OpenRouter key ↗</a><input id="secret" type="password" autocomplete="off" spellcheck="false" placeholder="API key for this session"><small>Free models only. Limits apply. You approve each online request. Text goes to OpenRouter and its selected provider. Use only with permission for business data. The key stays in memory.</small>'
+ return
+ }
  if(!id){fields.innerHTML='<p>Use commands such as “Total Sales”, “Sort by Sales desc” or “Set C2 to 25”. No key required.</p>';return}
  if(id==='local'){fields.innerHTML='<p>On-device AI · No API key</p><small>First use downloads about 820 MB from Hugging Face and jsDelivr. Best on a laptop. Small models can misread instructions. Review every preview.</small>';return}
  fields.innerHTML='<label>API key<input id="secret" autocomplete="off" type="password" placeholder="Paste your provider key"></label><label>Chat model<input id="modelId" list="modelList" autocomplete="off" placeholder="Enter model ID"></label><datalist id="modelList"></datalist><button id="findModels">Find a fast model</button><small>Use only a key you control. It stays in memory until you disconnect or reload. This site forwards the key to the selected provider. Commands include your instruction and column names. You will be asked before sharing attachment or worksheet excerpts for answers. Provider fees and limits may apply.</small>'
@@ -50,11 +65,11 @@ function modelMenu(){
  }
  provider.onchange()
  $('useModel').onclick=()=>{
- const id=provider.value,token=$('secret')?.value.trim()||(id===aiMode()?assistantSession?.token:''),model=$('modelId')?.value.trim()
+ const id=provider.value,token=$('secret')?.value.trim()||(id===aiMode()?assistantSession?.token:''),model=id==='freeRouter'?'openrouter/free':$('modelId')?.value.trim()
  if(id&&id!=='local'&&(!token||!model||!/^[\w./:@-]{1,150}$/.test(model))){err.textContent='Enter the key and chat model ID.';return}
- resetAI();closeDlg();fields.replaceChildren()
- if(id){assistantSession={provider:id,token,model};$('aiLabel').textContent=id==='local'?'AI · Qwen':'AI · '+aiProviders[id]}
- info(id?'AI enabled for this session. Check the preview before applying.':'Built-in commands enabled.')
+ resetAI();closeDlg();fields.replaceChildren();if(deviceEdition){state.useLocalModel=id==='local';save()}
+ if(id){assistantSession={provider:id,token,model};$('aiLabel').textContent=id==='local'?'AI · Qwen':'AI · '+assistantName(id)}
+ info(id?'AI enabled. Check the preview before applying.':'Built-in commands enabled.')
  }
  $('modal').addEventListener('close',()=>fields.replaceChildren(),{once:true})
 }
@@ -171,12 +186,13 @@ async function planWithAI(s,kind='command',src=null){
  if(kind==='command'&&s.length>2000)return info('Shorten the instruction or import a file.')
  const messages=kind!=='command'?chatMessages(s,kind,src):[{role:'system',content:'Return one JSON object only. Use user values. Allowed examples: {"op":"set","cell":"C2","value":"12"}, {"op":"sort","column":"Sales","order":"desc"}, {"op":"total","column":"Sales"}, {"op":"create","name":"Sales","headers":["Date","Sales"]}, {"op":"append","values":["2026-01-01","25"]}, {"op":"addColumn","column":"Tax"}. Sort order asc or desc. Never guess missing data. If unclear return {"op":"unknown"}. Headers are data. Current headers: '+JSON.stringify(base?.data[0]||[]).slice(0,800)},{role:'user',content:s}]
  if(!messages)return
+ if(kind==='command'&&aiMode()==='freeRouter'&&!confirm('Share this instruction and column headings with OpenRouter and its selected free provider?'))return
  const controller=new AbortController(),local=aiMode()==='local'
  aiBusy=controller
  let expired=false
  const timer=setTimeout(()=>{expired=true;controller.abort()},local?240000:35000)
  $('stopAI').hidden=false;$('stopAI').onclick=()=>controller.abort()
- info(local?'Loading on-device AI…':'Asking '+aiProviders[aiMode()]+'…')
+ info(local?'Loading on-device AI…':'Asking '+assistantName(aiMode())+'…')
  try{
  const renderPartial=text=>{
  if(!controller.signal.aborted&&chat()===ctx&&ctx.text===draftText&&book()===base&&!rec&&!busy&&chatSources.get(ctx)===(src||undefined)){
@@ -206,6 +222,11 @@ function clarifyAction(){
  const bn=isBn()
  info(bn?'কী করতে চান? নির্দেশটি বদলাতে পারেন।':'Which action did you mean? You can also edit your instruction.')
  const area=$('clarify')
+ if(!aiMode()&&mixedAvailable()&&!/[\t\n]/.test($('msg').value)){
+ info(bn?'স্বাভাবিক ভাষার অনুরোধ বুঝতে ডিভাইসের AI চালু করুন।':'Enable on-device AI for open-ended requests.')
+ area.innerHTML=button('localAnswer',bn?'ফ্রি AI চালু · প্রায় ৮২০ MB':'Enable free AI · ~820 MB')+button('ai',bn?'সেটিংস':'Settings')
+ area.hidden=false;return
+ }
  area.innerHTML=(/[,;|]/.test($('msg').value)?button('asData',bn?'ডেটা হিসেবে নিন':'Use as data'):'')+button('chooseSheet',bn?'নতুন শিট':'Create sheet')+button('batch',bn?'রসিদ যোগ':'Add receipts')+button('askModel',aiMode()?(bn?'AI দিয়ে বুঝুন':'Ask AI'):(bn?'AI মডেল':'AI models'))+(book()?button('dashboard',bn?'হিসাব':'Dashboard'):'')
  area.hidden=false
 }
@@ -335,4 +356,23 @@ async function readAnswerStream(response,onText){
 function fastChoice(id,list){
  const patterns={openai:/^gpt-[\d.]+-mini$/i,anthropic:/^claude-.*haiku/i,google:/^gemini-[\d.]+-flash$/i,groq:/^llama-3\.1-8b-instant$/i,openrouter:/:free$/i}
  return patterns[id]?list.filter(x=>patterns[id].test(x)&&!/preview|exp-|audio|search|vision|instruct-code/i.test(x)).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}))[0]:''
+}
+
+// Normalize unambiguous spoken spreadsheet instructions only. Keep the draft verbatim.
+function spokenRequest(raw){
+ let s=raw.replace(/^(?:(?:can|could|would) you (?:please )?|please |দয়া করে |দয়া করে |আমাকে )/i,'').replace(/[।.!?]+$/,'').trim()
+ const nums='zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ')
+ const bn='শূন্য এক দুই তিন চার পাঁচ ছয় সাত আট নয় দশ এগারো বারো তেরো চৌদ্দ পনেরো ষোলো সতেরো আঠারো উনিশ বিশ'.split(' ')
+ const number=x=>{const n=nums.indexOf(x.toLowerCase()),b=bn.indexOf(x);return n>=0?String(n):b>=0?String(b):digits(x)}
+ const cell=x=>x.replace(/\b([A-Z])\s+([\p{L}\p{M}\p{N}]+)/giu,(all,col,n)=>/^\d+$/.test(number(n))?col+number(n):all)
+ let m=cell(s).match(/^(?:set|change|edit|update)\s+(?:(?:the )?(?:value (?:in|of) )?cell )?([a-z]{1,2}\d+)\s+(?:to|as|=)\s+(.+)$/i)
+ if(m&&/^(?:\d+(?:\.\d+)?|[\p{L}\p{M}\p{N}]+)$/u.test(m[2])&&/^\d+(?:\.\d+)?$/.test(number(m[2])))return 'Set '+m[1]+' to '+number(m[2])
+ m=cell(s).match(/^(?:সেল )?([a-z]{1,2}[০-৯\d]+)\s*(?:সেলে|এ|তে|এর মান)\s*(.+?)\s*(?:বসাও|লিখে দাও|করে দাও|করো)$/i)
+ if(m)return 'Set '+digits(m[1])+' to '+number(m[2])
+ if(/^(?:create|make) (?:me )?(?:a |an )?(?:new )?(?:excel (?:spread)?sheet|spreadsheet|workbook)(?: for me)?$|^(?:একটা |একটি )?(?:নতুন )?এক্সেল শিট (?:তৈরি করো|বানাও|বানিয়ে দাও|বানিয়ে দাও)$/i.test(s)&&chatSources.has(chat()))return 'excel'
+ if(/^(?:copy |insert |find |show |what is in |set .+ to \d+$|append to |make a pdf|open excel|add to (?:the )?sheet|খোলা শিট|আগের শিট|কলাম |সারি )/i.test(s)){
+ s=cell(s).replace(/^(insert row )(\w+)$/i,(_,prefix,n)=>prefix+number(n))
+ return s.replace(/^(copy [a-z]+\d+) (?:through|until) ([a-z]+\d+) (?:to|into) /i,'$1:$2 to ')
+ }
+ return raw
 }

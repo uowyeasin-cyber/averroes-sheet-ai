@@ -1,10 +1,11 @@
 const input=$('msg'),ghost=$('ghost'),accept=$('acceptHint')
 let suggestion=null,composing=false
 function findHint(value){
+ if(value.length>512)return null
  let term=value.match(/[\p{L}\p{M}]+$/u)?.[0]||''
  if(!term||value.trim().length<2||state.suggestions===false)return null
  let prefix=value.trimStart(),lower=prefix.toLowerCase(),word=term.toLowerCase()
- let local=state.memory?chat().events.filter(e=>e.label==='Command'&&e.text.length<135&&!e.text.includes('\n')&&!/^Import /.test(e.text)).slice(-40).reverse().map(e=>e.text):[]
+ let local=state.memory?chat().events.slice(-100).filter(e=>e.label==='Command'&&e.text.length<135&&!e.text.includes('\n')&&!/^Import /.test(e.text)).slice(-40).reverse().map(e=>e.text):[]
  let candidates=local.concat(['Create Sales with columns Date, Company, Sales, Cost, Expenses, Refunds, Time','Create Inventory with columns Product, Quantity, Price','Set D2 to 12.50','Add column Expenses','Rename file Monthly Sales','বিক্রি নামে ফাইল তৈরি করো কলাম তারিখ, কোম্পানি, বিক্রি, খরচ'])
  let full=candidates.find(s=>s.toLowerCase().startsWith(lower)&&s.length>prefix.length)
  if(full)return {output:value+full.slice(prefix.length),tail:full.slice(prefix.length)}

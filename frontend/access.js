@@ -146,7 +146,7 @@ function access(){
  button('chooseFiles',label('Photos & documents','ছবি ও ডকুমেন্ট')+'<span>'+label('Select files','ফাইল বাছুন')+'</span>')+
  button('schedule',label('Reminders & alerts','রিমাইন্ডার ও নোটিফিকেশন')+'<span>›</span>')+
  button(remember?'stopSaving':'saveAsk',label('Save on this device','এই ডিভাইসে সেভ')+'<span>'+(remember?label('On','চালু'):label('Off','বন্ধ'))+'</span>')+
- '<details><summary>'+label('Backups & device storage','ব্যাকআপ ও স্টোরেজ')+'</summary><small id="spaceReport"></small>'+
+ '<small>'+(deviceEdition?label('Saved in this browser profile. Anyone using it can open this workspace. Use a private profile on shared devices.','এই ব্রাউজার প্রোফাইলের ব্যবহারকারীরা সেভ করা কাজ দেখতে পারবেন। শেয়ার করা ডিভাইসে আলাদা প্রোফাইল ব্যবহার করুন।'):'')+'</small><details><summary>'+label('Backups & device storage','ব্যাকআপ ও স্টোরেজ')+'</summary><small id="spaceReport"></small>'+
  (remember&&navigator.storage?.persist?button('persist','Request persistent storage'):'')+
  (location.hostname.endsWith('.chatgpt.site')?button('backup','Back up to cloud')+button('retrieve','Restore cloud backup')+button('erase','Delete cloud backup'):'')+button('localcopy','Download backup')+button('readcopy','Open backup')+'</details></div>')
  checkMicStatus()
@@ -154,6 +154,7 @@ function access(){
  if(spaceRequest)$('spaceReport').parentElement.open=true
 }
 function setRemember(v){
+ if(v&&deviceUnavailable)return info('Enable browser storage and reopen the app.')
  if(!v&&identity){forgetSync();pauseSync()}
  remember=v;try{localStorage.setItem(key+'.access',v?'yes':'no')}catch{remember=false}
  closeDlg();save()
