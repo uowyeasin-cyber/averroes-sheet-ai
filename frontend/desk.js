@@ -80,6 +80,10 @@ function send(){
  if(!c.pending&&book()&&chatSources.get(c)?.current===false&&inspectCells(s)?.value!==undefined){
  try{return stage(run(s,book()),s)}catch(e){return info(e.message)}
  }
+ if(!c.pending){
+ const order=rangeOrder(s)
+ if(order&&(order.live||!chatSources.get(c)?.current))return rangeCommand(s,order)
+ }
  if(!c.pending&&entryIntent(s))return startEntries(s)
  if(!c.pending&&workIntent(s))return workRequest(s)
  if(!c.pending){try{if(documentAction(s))return}catch(e){return info(e.message)}}
@@ -119,7 +123,7 @@ function propose(i){
 }
 function draft(t){chat().text=t;$('msg').value=t;window.refreshHint?.();save();$('msg').focus()}
 const demo='Create Sales with columns Date, Item, Qty, Amount\n2026-12-12, Coffee, 2, 8.50\n2026-12-12, Tea, 3, 9.00'
-function examples(){dialog('Try a command','<small>Select a command, edit it, then send.</small>'+['Append to sheet','Append to active sheet','আগের শিটে এন্ট্রি করো','Make a PDF','Find Coffee','What is in C2?','Active sheet: Set C2 to 25','Undo Excel','Total Sales','Sort by Sales highest first','Average Expenses','Open Excel','Create 5 columns and 10 rows from receipts, company West Market, category Supplies, location Boston',demo,'Create Inventory with columns Product, Price, Stock','Sales নামে ফাইল তৈরি করো কলাম নাম, দাম, সংখ্যা','Set D2 to 12.50','Row 2 Amount = 25','B2 এ চা বসাও','Add column Tax','Rename file Daily Sales',state.memory&&state.headers?'Create Report with columns '+state.headers:''].filter(Boolean).map(t=>'<button data-a="example" style="white-space:pre-wrap">'+esc(t)+'</button>').join(''))}
+function examples(){dialog('Try a command','<small>Select a command, edit it, then send.</small>'+['Copy A2:B5 to D2','Set C2:C5 to 25','Insert row 3','Insert column B','Append to sheet','Append to active sheet','আগের শিটে এন্ট্রি করো','Make a PDF','Find Coffee','What is in C2?','Active sheet: Set C2 to 25','Undo Excel','Total Sales','Sort by Sales highest first','Average Expenses','Open Excel','Create 5 columns and 10 rows from receipts, company West Market, category Supplies, location Boston',demo,'Create Inventory with columns Product, Price, Stock','Sales নামে ফাইল তৈরি করো কলাম নাম, দাম, সংখ্যা','Set D2 to 12.50','Row 2 Amount = 25','B2 এ চা বসাও','Add column Tax','Rename file Daily Sales',state.memory&&state.headers?'Create Report with columns '+state.headers:''].filter(Boolean).map(t=>'<button data-a="example" style="white-space:pre-wrap">'+esc(t)+'</button>').join(''))}
 async function action(a,id='',el){
  let i=Number(id),c=chat(),b=book(),[x,y]=String(id).split(',').map(Number)
  if(a==='dropFile'&&!busy){

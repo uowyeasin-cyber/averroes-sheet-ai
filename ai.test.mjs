@@ -232,3 +232,33 @@ await vm.runInContext(String.raw`
 })()
 `,harness)
 console.log('Column mapping, duplicate exclusion, local copy, guarded Excel append and literal text checks passed')
+await vm.runInContext(String.raw`
+(async()=>{
+ const b={name:'Store',data:[['Name','Count'],['Tea','2'],['Milk','5']]}
+ const edit=s=>modifyLocal(b,rangePlan(rangeOrder(s))).data
+ assert.equal(edit('Copy A2:A3 to A3')[3][0],'Milk')
+ assert.equal(edit('A2 থেকে B3 D2 এ কপি করো')[2][4],'5')
+ assert.equal(edit('Set B2:B3 to 18')[2][1],'18')
+ assert.equal(edit('B2 থেকে B3 পর্যন্ত ৫০ বসাও')[1][1],'৫০')
+ assert.equal(edit('Insert row 2')[2][0],'Tea')
+ assert.equal(edit('কলাম B ইনসার্ট করো')[1][2],'2')
+ assert.equal(b.data[1][1],'2')
+ assert.throws(()=>edit('Insert column 2'))
+ assert.throws(()=>edit('Set A2:A5 to =BAD()'))
+ assert.throws(()=>edit('Copy A2:B3 to BH2'))
+ assert.throws(()=>edit('Copy A2:A100000 to B2'))
+ paneReady=true
+ const target={values:[['']],formulas:[['']],load(){},insert(d){this.direction=d}}
+ const source={values:[['=BAD()']],formulas:[['=BAD()']],load(){}}
+ const tab={id:1,name:'Sales',load(){},getRange:a=>a==='A2'?source:target}
+ globalThis.Excel={run:async fn=>fn({sync:async()=>{},workbook:{worksheets:{getActiveWorksheet:()=>tab}}})}
+ const live=async cmd=>{const s='Active sheet: '+cmd;await rangeCommand(s,rangeOrder(s))}
+ globalThis.confirm=()=>false;await live('Insert row 3');assert(!target.direction)
+ globalThis.confirm=()=>true;await live('Insert row 3');assert.equal(target.direction,'Down')
+ await live('Insert column B');assert.equal(target.direction,'Right')
+ await live('Copy A2 to D2');assert.equal(target.values[0][0],"'=BAD()")
+ target.formulas=[['=SUM(A1:A5)']];target.values=[[3]]
+ await live('Set B2:B2 to 5');assert.equal(target.values[0][0],3)
+})()
+`,harness)
+console.log('Bilingual range edits, overlap, insert, cancel, formula and size guards passed')
