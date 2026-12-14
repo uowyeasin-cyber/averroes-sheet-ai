@@ -1,0 +1,10 @@
+{
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "node publish.mjs",
+  "outputDirectory": "public",
+  "headers": [
+    {"source":"/(.*)","headers":[{"key":"Cache-Control","value":"no-cache"},{"key":"X-Content-Type-Options","value":"nosniff"},{"key":"Referrer-Policy","value":"no-referrer"}]},
+    {"source":"/SheetAI.xml","headers":[{"key":"Content-Type","value":"application/xml"},{"key":"Content-Disposition","value":"attachment; filename=SheetAI.xml"}]}
+  ]
+}

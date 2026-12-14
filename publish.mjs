@@ -1,0 +1,22 @@
+import fs from 'node:fs'
+import {createHash} from 'node:crypto'
+const output='public/'
+const base='https://'+(process.env.VERCEL_PROJECT_PRODUCTION_URL||'averroes-sheet-ai.vercel.app')
+const read=f=>fs.readFileSync(f,'utf8')
+const write=(f,s)=>fs.writeFileSync(output+f,s)
+fs.cpSync('frontend',output,{recursive:true,filter:f=>!f.endsWith('.zip')})
+const html=read('frontend/index.html')
+ .replace('<title>', '<meta name="sheet-local-web" content="1"><title>')
+ .replace('<button data-a="shareApp"', '<a href="SheetAI.xml" download style="color:inherit;padding:12px">Download Excel add-in</a><a target="_blank" rel="noopener" href="https://averroes-sheet-ai-ya7.brightgeode2048.chatgpt.site/" style="color:inherit;padding:12px">Cloud workspace ↗</a><button hidden data-a="shareApp"')
+ .replace('<div id="note"', '<small style="display:block;text-align:center;opacity:.8">Device workspace · No account sync</small><div id="note"')
+write('index.html',html)
+write('pane.html',html.replace('<title>','<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script><title>'))
+write('SheetAI.xml',read('Excel/SheetAI.xml').replaceAll('https://localhost:3443',base).replace('3.0.1.0','3.1.0.0'))
+write('assistant.js',read('frontend/assistant.js').replace('!hostedKit()','true').replace('hostedKit()?Object.entries','true?Object.entries'))
+write('updates.js',read('frontend/updates.js').replace('if(identity&&hostedKit())','if(location.protocol==="https:")'))
+write('connect.js',read('frontend/connect.js').replace(/<b>Excel add-in · Test setup<\/b><p>.*?<\/p>/,'<a href="SheetAI.xml" download>Download Excel add-in</a><p>Excel Online → Home → Add-ins → More Settings → Upload My Add-in. Select SheetAI.xml. Your organization must allow custom add-ins.</p>'))
+const hash=createHash('sha256')
+for(const f of fs.readdirSync('frontend',{recursive:true}).sort())if(!f.endsWith('.zip')&&fs.statSync('frontend/'+f).isFile())hash.update(fs.readFileSync('frontend/'+f))
+for(const f of ['publish.mjs','worker/index.mjs','api/plan.js','Excel/SheetAI.xml'])hash.update(fs.readFileSync(f))
+write('release.js','const sheetRelease="'+hash.digest('hex').slice(0,24)+'"')
+if(!read(output+'pane.html').includes('office.js')||read(output+'SheetAI.xml').includes('localhost'))throw Error('Invalid hosted manifest')

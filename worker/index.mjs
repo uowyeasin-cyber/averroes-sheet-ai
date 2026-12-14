@@ -74,9 +74,9 @@ const providers={
  xai:'https://api.x.ai/v1',
  cerebras:'https://api.cerebras.ai/v1'
 }
-async function infer(req){
+export async function infer(req,byok=false){
  const reply=(obj,status=200)=>Response.json(obj,{status,headers:{'Cache-Control':'no-store'}})
- if(req.method!=='POST'||!req.headers.get('oai-authenticated-user-id')||req.headers.get('X-Sheet-Action')!=='plan'||req.headers.get('origin')!==new URL(req.url).origin)return reply({},403)
+ if(req.method!=='POST'||(!byok&&!req.headers.get('oai-authenticated-user-id'))||req.headers.get('X-Sheet-Action')!=='plan'||req.headers.get('origin')!==new URL(req.url).origin)return reply({},403)
  const size=Number(req.headers.get('content-length'))
  if(!size||size>66000)return reply({},413)
  try{
