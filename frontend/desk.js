@@ -1,0 +1,270 @@
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const icons={chart:'M10 3A9 9 0 1 0 21 14H10ZM14 2V10H22A9 9 0 0 0 14 2Z',shield:'M12 2L21 6V12Q20 19 12 22Q4 19 3 12V6ZM8 12L11 15L16 9',menu:'M3 4H21V20H3ZM9 4V20',logo:'M3 4H21V20H3ZM3 10H21M9 10V20M15 10V20',new:'M12 4H4V20H20V12M10 14L11 10L19 2L22 5L14 13Z',plus:'M12 4V20M4 12H20',mic:'M9 5A3 3 0 0 1 15 5V11A3 3 0 0 1 9 11ZM5 10A7 7 0 0 0 19 10M12 17V22M9 22H15',clock:'M3 10A9 9 0 1 1 4 17M3 4V10H9M12 7V12L16 14',gear:'M3 6H10M15 6H21M3 18H6M11 18H21M10 3H15V9H10ZM6 15H11V21H6Z',down:'M12 3V16M6 10L12 16L18 10M4 16V21H20V16',up:'M12 20V4M5 11L12 4L19 11',file:'M5 2H15L20 7V22H5ZM14 2V8H20M9 13H16M9 17H14'}
+const icon=k=>'<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="'+icons[k]+'"/></svg>'
+document.querySelectorAll('[data-i]').forEach(e=>{e.innerHTML=icon(e.dataset.i);if(e.title)e.setAttribute('aria-label',e.title)})
+const identity=document.querySelector?.('meta[name="sheet-user"]')
+let key='sheetDesk3' ,email='',state,rec,busy=false
+const fresh=()=>({name:'New chat',events:[],versions:[],pos:-1,text:'',links:[]}),chat=()=>state.chats[state.id],book=()=>chat().versions[chat().pos],now=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})
+function load(){disconnectSpeech();resetAI();let data,corrupt=false;try{data=JSON.parse(readSafe(key)||'null');if(data&&(!Array.isArray(data.chats)||!data.chats[data.id]||!data.chats.every(c=>['events','versions','links'].every(k=>Array.isArray(c[k])))))throw Error()}catch{corrupt=true;data=null;info('Saved data could not be read. Open a backup before saving.')}state=data?.chats?.[data.id]?data:{chats:[fresh()],id:0,name:'',theme:true,lang:mixedAvailable()&&typeof MediaRecorder!=='undefined'?'auto':'en-US',memory:true,quotes:true};if(!state.appearance){state.theme=true;state.appearance=2}remember=!corrupt&&(readSafe(key+'.access')==='yes'||(!readSafe(key+'.access')&&!!readSafe(key)));$('lang').value=state.lang;draw()}
+let saveTimer
+function scheduleDraftSave(){
+ clearTimeout(saveTimer)
+ if(remember||window.queueSync)saveTimer=setTimeout(save,350)
+}
+window.addEventListener('pagehide',()=>{if(state&&remember)save()})
+function save(){
+ window.queueSync?.()
+ clearTimeout(saveTimer)
+ if(window.queueSync)$('note').textContent='Sync active · Keep this tab open while saving'
+ if(!remember){if(!window.queueSync)$('note').textContent='Session only · Enable saving in Access & storage';return}
+ try{localStorage.setItem(key,JSON.stringify(state));$('note').textContent='Saved on this device · Review amounts before use'}catch{$('note').textContent='Storage full or blocked · Download now'}
+}
+const info=t=>{$('clarify').hidden=true;$('status').textContent=t}
+function log(label,text='',more={}){chat().events.push({label,text,at:Date.now(),time:now(),date:new Date().toLocaleDateString(),...more});save()}
+const button=(a,t,i='',cl='')=>'<button class="'+cl+'" data-a="'+a+'" data-id="'+i+'">'+t+'</button>'
+function dialog(title,content){$('modal').innerHTML='<div class="row"><h3>'+esc(title)+'</h3>'+button('close','✕')+'</div>'+content;$('modal').showModal()}
+function closeDlg(){$('modal').close()}
+function ask(label,value,done){dialog(label,'<form id="ask"><input id="value" required maxlength="150" aria-label="Value" value="'+esc(value)+'"><button class="dark">Continue</button></form>');$('value').select();$('ask').onsubmit=e=>{e.preventDefault();let v=$('value').value.trim();if(v){closeDlg();done(v)}}}
+const quotes=[['Give full measure and weigh fairly.','Quran 17:35','https://quran.com/17/35'],['Let trade be based on mutual consent.','Quran 4:29','https://quran.com/4/29'],['Honesty and openness bring blessing to a sale.','Sahih al-Bukhari 2079','https://sunnah.com/bukhari:2079']]
+let qi=0
+let pageIndex=0,lastGrid
+function grid(b,old,page=0){
+ const count=Math.max(1,Math.ceil((b.data.length-1)/50))
+ const index=Math.max(0,Math.min(count-1,page)),first=1+index*50
+ const nav=count>1?'<div class="row pager">'+button('turnPage','‹',Math.max(0,index-1))+'<span>Page '+(index+1)+' of '+count+'</span>'+button('turnPage','›',Math.min(count-1,index+1))+'</div>':''
+ let n=Math.max(...b.data.map(r=>r.length)),s='<table><tr><th></th>'+Array.from({length:n},(_,i)=>'<th>'+col(i)+'</th>').join('')+'</tr>'
+ ;[b.data[0],...b.data.slice(first,first+50)].forEach((r,i)=>{let y=i?i+first-1:0;s+='<tr><th>'+(y+1)+'</th>';for(let x=0;x<n;x++)s+='<td tabindex="0" data-a="cell" data-id="'+x+','+y+'" class="'+(old&&old.data[y]?.[x]!==r[x]?'changed':'')+'">'+esc(r[x])+'</td>';s+='</tr>'})
+ return '<div class="scroll">'+s+'</table></div>'+nav
+}
+function draw(){
+ sourceBadge()
+ $('clarify').hidden=true
+ let c=chat(),b=book(),p=c.pending,show=p?.b||b,empty=!show&&!c.events.length
+ if(show!==lastGrid){pageIndex=0;lastGrid=show}
+ document.body.classList.toggle('night',state.theme);document.body.classList.toggle('empty',empty)
+ $('profile').innerHTML='<b>'+esc((state.name||email||'G')[0].toUpperCase())+'</b><div>'+esc(state.name||'My profile')+'<small>Free · '+(identity?'My account':email?'Chrome profile':'Local')+'</small></div>'
+ $('title').textContent=c.name;$('recent').innerHTML=state.chats.map((v,i)=>button('open',esc(v.name),i,state.id===i?'selected':'')).reverse().join('')
+ updateVoiceNotice();$('msg').value=c.text;window.refreshHint?.();$('export').hidden=!b;$('export').style.display=b?'':'none';$('export').disabled=!!p
+ welcomeScreen(empty)
+ $('ideas').innerHTML=empty?button('batch','Receipts → Excel')+button('connect','Excel & apps')+button('attach',icon('file')+'Open file')+button('paste',icon('plus')+'Paste data'):''
+ $('thread').innerHTML=c.links.map(i=>button('open','↗ '+esc(state.chats[i].name),i,'pill')).join('')+c.events.slice(-6).map((e,j)=>e.label==='Answer'?'<div class="chatReply">'+esc(e.text)+'</div>':e.label==='Command'?'<div class="bubble">'+esc(e.text)+'</div><div class="meta">'+esc(e.time)+button('reuse','Edit & resend',c.events.indexOf(e))+'</div>':'<p>'+esc(e.label)+' <small>'+esc(e.time)+'</small></p>').join('')+
+ (show?'<div class="card"><div class="row"><b>'+esc(show.name)+'.xlsx</b><span class="space"></span><small>'+Math.max(0,show.data.length-1)+' rows · '+(p?'Preview':remember?'Applied':'Session')+'</small></div>'+grid(show,p&&b,pageIndex)+'<div class="actions">'+(p?button('apply','Apply changes','','dark')+button('discard','Cancel'):(paneReady?button('writeExcel','Write new worksheet','','dark'):'')+button('undo','Undo')+button('redo','Redo')+button('copy','Copy table')+button('history','Versions'))+'<small>Click a cell to edit</small></div></div>':'')
+ $('area').scrollTop=$('area').scrollHeight;save()
+}
+function stage(b,cmd){
+ check(b)
+ let c=chat()
+ const prior=book()
+ if(prior&&b.data.length>50){
+ const first=b.data.findIndex((r,i)=>!prior.data[i]||r.some((v,j)=>v!==prior.data[i][j]))
+ lastGrid=b;pageIndex=Math.max(0,Math.floor((first-1)/50))
+ }
+ if(!c.versions.length&&c.name==='New chat')c.name=b.name.slice(0,48)
+ log('Command',cmd);c.text='';c.pending={b:check(b),cmd};info('');draw()
+}
+function send(){
+ if(rec||busy||aiBusy)return
+ let c=chat(),s=$('msg').value.trim();if(!s){if(chatSources.has(c))info('Ask a question about the attachment.');return}detectLanguage(s);save();if($('greeting'))showSlide();
+ info('')
+ if(excelIntent(s))return excelAction(excelIntent(s))
+ if(!c.pending&&!chatSources.has(c)&&smartCommand(s))return
+ if(!c.pending&&typeof receiptCommand==="function"&&receiptCommand(s))return
+ if(!c.pending&&routeChat(s))return
+ if(!/^(set |rename |add column |change |update |edit )/i.test(s)&&!/[\n\t]/.test(s)&&(/receipts?|রসিদ|রিসিট|রিসিপ্ট/i.test(s)||(/columns?|কলাম/i.test(s)&&/rows?|রো|সারি/i.test(s))))return startBatch(s)
+ if(c.pending)return info('Apply or cancel the current preview first.')
+ if(/^(hi|hello|how are you|হাই|হ্যালো|আসসালামু আলাইকুম)[?!.]*$/i.test(s)){log('Command',s);c.text='';log(isBn()?'স্বাগতম! টেবিল পেস্ট করুন অথবা কোন কলাম লাগবে লিখুন।':'Hello! Paste a table or tell me which columns you need.');draw();return}
+ if(/^(undo|redo)$/i.test(s))return action(s.toLowerCase())
+ if(voiceNoise(s)&&!/[\t\n]/.test(s))return info('Please check the text. No changes were made.')
+ if(s.includes('\n')&&!/^(?:create|make|new)\s/i.test(s)&&!s.includes('নামে')){try{verifiedTable(s)}catch(e){return info(e.message)}}
+ if(!/[\n\t]/.test(s)&&/[,;|]/.test(s)&&!(/^(?:create|make|new|set|change|add row|append|row |columns?|rename|edit|update)\b|নামে|কলাম|সেল /i.test(s))){return clarifyAction()}
+ if(aiMode()&&!/[\n\t]/.test(s)&&!(/^(set |change |add (?:column|row) |rename |create .+ columns? |সেল )/i.test(s)))return planWithAI(s)
+ if(looksLikeRequest(s)&&!/[\n\t]/.test(s)&&!/(?:columns?|কলাম|:|^rename |^set |^add )/i.test(s))return assistRequest(s)
+ try{stage(run(s,book()),s)}catch(e){if(aiMode()&&!/[\n\t]/.test(s))return planWithAI(s);if(looksLikeRequest(s))return assistRequest(s);if(e.code==='NEED_ACTION')return clarifyAction();info(e.message)}
+}
+function diff(a,b){let n=0,lines=[]
+ for(let y=0;y<Math.max(a?.data.length||0,b?.data.length||0);y++){
+ let r=a?.data[y]||[],s=b?.data[y]||[]
+ for(let x=0;x<Math.max(r.length,s.length);x++)if(r[x]!==s[x]){n++;if(n<=15)lines.push(col(x)+(y+1)+' · '+esc(r[x]??'—')+' → '+esc(s[x]??'—'))}}
+ return '<p>'+n+' cell changes</p>'+lines.join('<br>')+(n>15?'<br>…':'')
+}
+function history(all=false){
+ let list=state.chats.flatMap((v,i)=>!all&&i!==state.id?[]:v.events.map((e,j)=>({e,i,j}))).sort((a,b)=>(b.e.at||0)-(a.e.at||0)),day=''
+ dialog('History',button(all?'history':'all',all?'Show current chat':'Show all chats')+list.map(({e,i,j})=>{
+ let c=state.chats[i],d=day===e.date?'':'<h4>'+esc(e.date)+'</h4>';day=e.date
+ return d+'<details><summary>'+esc(e.label)+'<small>'+esc(c.name)+' · '+esc(e.time)+'</small></summary><p>'+esc(e.text)+'</p>'+(e.after!==undefined?diff(c.versions[e.before],c.versions[e.after])+button('restore','Review this version',[i,e.after],'pill'):'')+button('resume',e.label==='Command'?'Edit & resend':'Continue chat',[i,j],'pill')+'</details>'
+ }).join('')+(!list.length?'<p>No changes yet.</p>':''))
+}
+function openChat(i){window.clearRetryClip?.();aiBusy?.abort();cancelVoice();closeDlg();document.body.classList.remove('open');state.id=i;qi=(qi+1)%3;info('');draw()}
+function propose(i){
+ let c=chat();if(c.pending)return info('Finish the preview first.')
+ if(!c.versions[i])return info('No more versions in this direction.')
+ dialog('Restore '+esc(c.versions[i].name)+'?',diff(book(),c.versions[i])+button('confirm','Restore version',i,'dark'))
+}
+function draft(t){chat().text=t;$('msg').value=t;window.refreshHint?.();save();$('msg').focus()}
+const demo='Create Sales with columns Date, Item, Qty, Amount\n2026-12-12, Coffee, 2, 8.50\n2026-12-12, Tea, 3, 9.00'
+function examples(){dialog('Try a command','<small>Select a command, edit it, then send.</small>'+['Total Sales','Sort by Sales highest first','Average Expenses','Open Excel','Create 5 columns and 10 rows from receipts, company West Market, category Supplies, location Boston',demo,'Create Inventory with columns Product, Price, Stock','Sales নামে ফাইল তৈরি করো কলাম নাম, দাম, সংখ্যা','Set D2 to 12.50','Row 2 Amount = 25','B2 এ চা বসাও','Add column Tax','Rename file Daily Sales',state.memory&&state.headers?'Create Report with columns '+state.headers:''].filter(Boolean).map(t=>'<button data-a="example" style="white-space:pre-wrap">'+esc(t)+'</button>').join(''))}
+async function action(a,id='',el){
+ let i=Number(id),c=chat(),b=book(),[x,y]=String(id).split(',').map(Number)
+ if(a==='micHelp')return micHelp()
+ if(!rec&&!busy&&(a==='mic'||a==='voiceAsk')){closeDlg();document.body.classList.remove('open');return dictate()}
+ if(a==='mixedStart'||a==='mixedFile'){state.lang='auto';$('lang').value='auto';updateVoiceNotice();closeDlg();return a==='mixedFile'?mixedFile():captureMixed()}
+ if(a==='cancelVoice')return cancelVoice()
+ if(a==='keyboardVoice'){closeDlg();document.body.classList.remove('open');return keyboardVoice()}
+ if(a==='finishVoice'||(rec&&(a==='mic'||a==='send')))return rec?.stop()
+ if(rec&&['batch','attach','paste','examples'].includes(a)&&rec.keep)rec.keep();else if(rec)cancelVoice()
+ $('voiceFallback').hidden=true
+ if(busy&&a!=='close')return info('Reading your file…')
+ if(await handleAccess(a,id))return
+ switch(a){
+ case 'turnPage':pageIndex=i;draw();break
+ case 'batch':startBatch($('msg').value);break
+ case 'writeExcel':await excelAction('write');break
+ case 'connect':excelMenu();break
+ case 'speechAccount':speechAccount();break
+ case 'inputs':inputSettings();break
+ case 'schedule':planner();break
+ case 'dashboard':dashboard();break
+ case 'close':closeDlg();break
+ case 'menu':document.body.classList.toggle(matchMedia('(max-width:850px)').matches?'open':'collapsed');break
+ case 'fresh':if(c.events.length||c.pending||c.text||c.name!=='New chat'||c.links.length){state.chats.push(fresh());openChat(state.chats.length-1)}else openChat(state.id);$('msg').focus();break
+ case 'open':openChat(i);break
+ case 'rename':ask('Rename chat',c.name,t=>{c.name=t;log('Renamed chat',t);draw()});break
+ case 'examples':examples();break
+ case 'example':closeDlg();draft(el.textContent);break
+ case 'demo':draft(demo);send();break
+ case 'send':send();break
+ case 'attach':if(c.pending)return info('Finish the current preview first.');$('file').click();break
+
+ case 'discard':if(jobs()[c.pending.job])jobs()[c.pending.job].status='Cancelled';c.text=c.pending.cmd;c.pending=null;log('Preview cancelled');draw();break
+ case 'apply':{
+ let {b:next,cmd}=c.pending
+ let previous=book()?.data||[],seen=new Set(),duplicates=0
+ for(let row of next.data.slice(1)){let k=JSON.stringify(row);if(seen.has(k))duplicates++;seen.add(k)}
+ if(duplicates&&next.data.length>previous.length&&!confirm(duplicates+' repeated rows found. Keep duplicates?'))return
+ if(jobs()[c.pending.job])jobs()[c.pending.job].status='Completed';let old=c.pos;c.pos=c.versions.push(next)-1;c.pending=null
+ c.undoStack??=[];if(old>=0)c.undoStack.push(old);c.redoStack=[]
+ if(state.memory)state.headers=next.data[0].join(', ')
+ log(old<0?'Created workbook':'Changes applied',cmd,{before:old,after:c.pos});draw();if(!remember&&!window.queueSync&&!readSafe(key+'.access')&&!asked){asked=true;askStorage()}break}
+ case 'cell':{
+ let v=c.pending?.b||b
+ ask('Edit '+col(x)+(y+1),v.data[y]?.[x]??'',t=>{try{stage(setcell(v,x,y,t),'Set '+col(x)+(y+1)+' to '+t)}catch(e){info(e.message)}});break}
+ case 'history':history();break
+ case 'all':history(true);break
+ case 'reuse':draft(c.events[i].text);break
+ case 'resume':openChat(x);if(chat().events[y].label==='Command')draft(chat().events[y].text);break
+ case 'restore':openChat(x);propose(y);break
+ case 'undo':case 'redo':propose((a==='undo'?c.undoStack:c.redoStack)?.at(-1));break
+ case 'confirm':{
+ let old=c.pos
+ if(i===c.undoStack?.at(-1)){c.undoStack.pop();c.redoStack.push(old)}
+ else if(i===c.redoStack?.at(-1)){c.redoStack.pop();c.undoStack.push(old)}
+ else{c.undoStack.push(old);c.redoStack=[]}
+ c.pos=i;log('Restored workbook','',{before:old,after:i});closeDlg();draw();break}
+ case 'export':{
+ if(!b||c.pending)return
+ let buf=await writeBook(b),url=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),link=document.createElement('a')
+ link.href=url;link.download=b.name.replace(/[\\/:*?"<>|]/g,'_').slice(0,100)+'.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);info('Excel copy prepared. Check your downloads.');break}
+ case 'copy':{
+ let text=b.data.map(r=>r.map(v=>String(v).replace(/[\t\n\r]/g,' ').replace(/^([\s]*[=+@-])/,"'$1")).join('\t')).join('\n')
+ try{await navigator.clipboard.writeText(text);info('Copied. Paste into the first empty cell in Excel.')}catch{dialog('Copy table','<textarea id="fallback" rows="8">'+esc(text)+'</textarea>');$('fallback').select()}break}
+ case 'paste':return pasteClipboard()
+ case 'profile':profile();break
+ case 'google':{
+ if(!remember&&chat().events.length&&!confirm('Leave this unsaved session?'))return;
+ if(!globalThis.chrome?.identity?.getProfileUserInfo)return dialog('Google profile','<p>Use the Chrome extension with a signed-in Chrome profile. Google web sign-in is not configured.</p>'+button('settings','View downloads'))
+ let user=await chrome.identity.getProfileUserInfo({accountStatus:'ANY'})
+ if(!user.id||!user.email)return dialog('Sign in to Chrome','Use Chrome’s profile menu to sign in first, then retry.')
+ localStorage.sheetUseChrome='1';email=user.email;key='sheetDesk3.'+user.id;load();profile();break}
+ case 'guest':if(!remember&&chat().events.length&&!confirm('Leave this unsaved session?'))return;localStorage.removeItem('sheetUseChrome');email='';key='sheetDesk3';load();profile();break
+ case 'name':ask('Display name',state.name,t=>{state.name=t.slice(0,28);draw()});break
+ case 'localAnswer':if(!aiBusy&&mixedAvailable()){assistantSession={provider:'local'};$('aiLabel').textContent='AI · Qwen';send()}break
+ case 'reviewSource':reviewSource();break
+ case 'removeSource':chatSources.delete(c);sourceBadge();info('');break
+ case 'asData':try{stage(run('Add row '+$('msg').value,book()),$('msg').value)}catch(e){info(e.message)}break
+ case 'chooseSheet':assistRequest($('msg').value);break
+ case 'askModel':if(aiMode())planWithAI($('msg').value.trim());else modelMenu();break
+ case 'ai':modelMenu();break
+ case 'shareApp':shareKit();break
+ case 'sync':syncPanel();break
+ case 'settings':settings();break
+ case 'suggestions':state.suggestions=state.suggestions===false;draw();settings();break
+ case 'theme':case 'memory':case 'quotes':state[a]=!state[a];if(!state.memory)delete state.headers;draw();settings();break
+ case 'links':dialog('Linked chats','<small>Pin a shortcut without mixing the data.</small>'+state.chats.map((v,j)=>j===state.id?'':button('link',(c.links.includes(j)?'✓ ':'')+esc(v.name),j)).join(''));break
+ case 'link':c.links=c.links.includes(i)?c.links.filter(v=>v!==i):c.links.concat(i);closeDlg();draw();break
+ case 'clear':if(window.queueSync)return info('Pause sync before clearing this device.');if(confirm('Delete all local chats and workbooks for this profile?')){forgetSync();localStorage.removeItem(key);localStorage.removeItem(key+'.access');load();closeDlg()}break
+ }
+}
+function profile(){
+ if(identity)return dialog('My account','<p>'+esc(email)+'</p>'+button('sync','Sync workspace')+button('name','Display name · '+esc(state.name||'Set name'))+'<p><a style="color:inherit" target="_top" href="/signout-with-chatgpt?return_to=/">Sign out</a></p><small>Save or sync before signing out. Device copies remain in this browser.</small>')
+ dialog('Your profile','<p>'+esc(email||'Local guest')+' · Free</p>'+button(email?'guest':'google',email?'Switch to guest':'Use Google profile in Chrome')+button('name','Display name · '+esc(state.name||'Set name'))+'<small>Chrome profile data stays on this device. No cloud sync. Guest chats stay separate.</small>'+button('settings','Settings'))}
+function settings(){
+ const bn=isBn(),label=(en,bd)=>bn?bd:en
+ const toggle=(key,en,bd,on)=>button(key,label(en,bd)+'<span>'+(on?label('On','চালু'):label('Off','বন্ধ'))+'</span>')
+ dialog(label('Settings','সেটিংস'),'<div class="prefs">'+
+ (identity?button('sync',label('Sync workspace','সিঙ্ক করুন')+'<span>›</span>'):'')+
+ button('ai',label('AI models','AI মডেল')+'<span>›</span>')+
+ (hostedKit()?button('speechAccount',label('Cloud voice','ক্লাউড ভয়েস')+'<span>'+(voiceAccount?aiProviders[voiceAccount.provider]:'›')+'</span>'):'')+
+ button('inputs',label('Voice & photos','ভয়েস ও ছবি')+'<span>'+esc($('lang').selectedOptions[0].text)+'</span>')+
+ button('access',label('Permissions & storage','অনুমতি ও স্টোরেজ')+'<span>›</span>')+
+ button('language',label('Greeting language','শুভেচ্ছার ভাষা')+'<span>'+(state.language==='bn-BD'?'বাংলা':state.language==='en-US'?'English':'Auto')+'</span>')+
+ toggle('theme','Dark mode','ডার্ক মোড',state.theme)+button('profile',label('My profile','আমার প্রোফাইল')+'<span>›</span>')+
+ '<details><summary>'+label('More options','আরও অপশন')+'</summary>'+
+ toggle('suggestions','Typing suggestions','লেখার সাজেশন',state.suggestions!==false)+toggle('memory','Remember columns','কলাম মনে রাখুন',state.memory)+toggle('quotes','Business reflections','অনুপ্রেরণা',state.quotes)+button('links','Linked chats')+'<a href="receipts.html">Receipt demo ↗</a>'+(location.hostname.endsWith('.chatgpt.site')?'<a href="SheetAI.zip" download>Download laptop kit ↓</a>':'')+'<small>One workbook per chat. Imports read the first sheet as values only. Original styles, formulas and extra tabs are not exported.</small>'+button('clear','Clear this profile’s local workbooks')+'</details></div>')
+}
+function dictate(){captureVoice()}
+async function importFile(f){
+ if(!f||busy)return
+ cancelVoice()
+ if(chat().pending&&!/\.(png|jpe?g|webp)$/i.test(f.name))return info('Finish your preview first.')
+ if(f.type.startsWith('audio/')||/\.(mp3|wav|m4a|ogg|webm)$/i.test(f.name))return captureMixed(f,$('lang').value==='cloud'&&voiceAccount&&confirm('Transcribe this file with your selected cloud provider? Cancel to keep it on device.')?voiceAccount:null)
+ if(f.size>12000000||(/\.xlsx$/i.test(f.name)&&f.size>5e6))return info('Limit 5 MB for XLSX, 12 MB for other documents.')
+ let name=f.name.replace(/\.[^.]+$/,'')
+ busy=true;info('Reading '+f.name+'…')
+ try{
+ let data
+ if(photoFile(f)){
+ await scanPhoto(f);return
+ }
+ if(/\.xlsx$/i.test(f.name))data=await readBook(await f.arrayBuffer())
+ else if(/\.(csv|tsv)$/i.test(f.name))data=parse(await f.text())
+ else {const text=await readDocument(f,true);if(text instanceof Blob){await scanPhoto(text);return}attachSource(f.name,text);return}
+ let b=book()
+ if(b){
+ let headers=b.data[0].map(s=>s.toLowerCase()),first=data[0]?.map(s=>s.toLowerCase())||[]
+ if(headers.length!==first.length||new Set(headers).size!==headers.length||!headers.every(h=>first.includes(h))||data.some(r=>r.length>first.length))throw Error('Columns differ. Open this file in a new chat.')
+ data=b.data.concat(data.slice(1).map(r=>headers.map(h=>r[first.indexOf(h)]??'')))
+ }
+ stage(check({name:b?.name||name,data}),'Import '+f.name);info('Values only · first worksheet. Download creates a new file.')
+ }catch(e){info(e.message||'Could not read that file.')}finally{busy=false}
+}
+document.addEventListener('click',e=>{let el=e.target.closest('[data-a]');if(el)action(el.dataset.a,el.dataset.id,el).catch(e=>info(e.message))})
+document.addEventListener('keydown',e=>{if(e.target.id==='note'&&e.key==='Enter')access();if(e.target.matches('td')&&e.key==='Enter')e.target.click()})
+$('msg').oninput=e=>{$('voiceFallback').hidden=true;chat().text=e.target.value;let previous=isBn();if(chat().text.trim())detectLanguage(chat().text);if(previous!==isBn()&&$('greeting')){slide=0;showSlide()}scheduleDraftSave();info('');e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px'}
+$('msg').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!busy){e.preventDefault();send()}}
+$('msg').addEventListener('pointerdown',()=>{if(rec)rec.stop()})
+document.addEventListener('keydown',e=>{if(rec&&e.key==='Escape'){e.preventDefault();cancelVoice()}})
+window.addEventListener('pagehide',cancelVoice)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelVoice()})
+function updateVoiceNotice(){
+ const n=$('voiceNotice')
+ n.hidden=state.lang!=='auto'||$('lang').value==='cloud'||!!globalThis.speechReady
+ n.textContent=n.hidden?'':isBn()?'Auto · প্রথমবার প্রায় ১০০ MB ডাউনলোড':'Auto · First use downloads about 100 MB'
+}
+$('lang').onchange=e=>{cancelVoice();if(e.target.value==='cloud'){$('voiceNotice').hidden=true;return};state.lang=e.target.value;updateVoiceNotice();save();if(document.body.classList.contains('empty'))showSlide()}
+$('file').onchange=e=>{intake(e.target.files);e.target.value=''}
+document.ondragover=e=>e.preventDefault()
+document.ondrop=e=>{e.preventDefault();if(!$('modal').open){if(e.dataTransfer.files.length)intake(e.dataTransfer.files);else insertDraft(e.dataTransfer.getData('text/plain'))}}
+document.onpaste=handlePaste
+async function start(){
+ if(identity){
+ key='sheetDesk3.account.'+identity.content
+ email=decodeURIComponent(identity.dataset.email)||'Signed in'
+ window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+ load();startCache();return
+ }
+ if(readSafe('sheetUseChrome')&&globalThis.chrome?.identity?.getProfileUserInfo){
+ try{let user=await chrome.identity.getProfileUserInfo({accountStatus:'ANY'});if(user.id&&user.email){email=user.email;key='sheetDesk3.'+user.id}}catch{}
+ }
+ load()
+}
+start()

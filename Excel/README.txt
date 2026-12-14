@@ -1,0 +1,5 @@
+Excel on the web · Test add-in
+Extract the entire archive. Keep Excel and Chrome folders together. A Chrome extension installation is unnecessary.
+Use a test workbook on a device where local add-in testing is permitted. Install Node.js LTS. On Windows run Start.cmd. On Mac run npm install office-addin-dev-certs then node server.cjs from this folder. This installs Microsoft's developer certificate tooling and may request local certificate trust. Only proceed if permitted by your organization.
+Keep the terminal open. In Excel on the web go to Home > Add-ins > More Settings > Upload My Add-in and select SheetAI.xml. Allow document access to use this pane. Your organization may restrict this feature.
+Select a rectangular range including headers. In the Sheet AI pane choose Excel > Read selection. Review and apply locally. Try Set B2 to 25 and apply the preview. Excel > Write new worksheet creates a separate values-only sheet after confirmation. Original cells are unchanged. Local undo does not remove that Excel sheet. No automatic sync. Stop the server with Ctrl+C.
