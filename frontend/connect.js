@@ -83,3 +83,102 @@ function shareKit(){
  btn.onclick=async()=>{try{await navigator.share(payload)}catch(e){if(e.name!=='AbortError')status.textContent='Download the ZIP and attach it to your message.'}}
  }).catch(()=>{btn.hidden=true;status.textContent=label('Download and attach the ZIP to your message.','ডাউনলোড করে মেসেজে ZIP যুক্ত করুন।')})
 }
+
+// Read only the active sheet. Recheck cell and identity immediately before writing.
+function inspectCells(s){
+ const t=s.trim().replace(/([a-z])([০-৯]+)/ig,(_,a,n)=>a+digits(n)).replace(/[।]+$/,'')
+ let m=t.match(/^(?:set|update|change|edit)\s+([a-z]{1,3}[1-9]\d*)\s+(?:to |= )(.+)$/i)||t.match(/^([a-z]{1,3}[1-9]\d*)\s*(?:এ|তে|এর মান)\s+(.+?)\s*(?:করো|করে দাও|বসাও)$/i)
+ if(m)return {cell:m[1].toUpperCase(),value:/^[০-৯.]+$/.test(m[2].trim())?digits(m[2].trim()):m[2].trim()}
+ m=t.replace(/[?]+$/,'').match(/^(?:what(?:'s| is) (?:in |at )?|show |read |cell |)([a-z]{1,3}[1-9]\d*)(?: এ কি আছে| এ কী আছে| তে কী আছে)?$/i)
+ if(m)return {cell:m[1].toUpperCase()}
+ m=t.replace(/[?]+$/,'').match(/^(?:find|locate|search for|where is|where can i find|খুঁজে দাও|খোঁজো)\s+(.+)$/i)||t.replace(/[?]+$/,'').match(/^(.+?)\s+(?:কোথায়|কোথায়|কোন সেলে|খুঁজে দাও)(?: আছে)?$/)
+ if(m)return {term:m[1].replace(/ (?:in (?:the |this )?(?:sheet|workbook)|কোন সেলে)$/i,'').replace(/^["“]|["”]$/g,'').trim()}
+}
+function cellResults(q,b,y=0,x=0){
+ const rows=[],needle=q.term?.toLowerCase()
+ let count=0
+ b.data.forEach((r,i)=>r.forEach((v,j)=>{
+ const address=col(j+x)+(i+y+1)
+ if(q.cell===address||needle&&String(v).toLowerCase().includes(needle)){
+ count++;if(count<=50)rows.push(address+' · '+String(v).slice(0,250))
+ }
+ }))
+ return b.name+' · '+count+' matches\n'+rows.join('\n')+(count>50?'\nFirst 50 shown. Narrow your search.':'')
+}
+async function liveRange(cell,expected,value){
+ return Excel.run(async ctx=>{
+ const sh=ctx.workbook.worksheets.getActiveWorksheet()
+ sh.load('id,name')
+ const r=cell?sh.getRange(cell):sh.getUsedRange(true)
+ r.load('rowIndex,columnIndex,rowCount,columnCount');await ctx.sync()
+ if(r.rowCount*r.columnCount>125000)throw Error('Large sheet. Read a smaller selection first.')
+ r.load(cell?'text,values,formulas':'text');await ctx.sync()
+ const result={id:sh.id,name:sh.name,x:r.columnIndex,y:r.rowIndex,data:r.text}
+ if(cell){
+ result.raw=r.values[0][0]
+ result.formula=r.formulas[0][0]
+ if(expected){
+ if(expected.id!==sh.id||expected.raw!==result.raw||expected.formula!==result.formula||result.formula!==result.raw)throw Error('Sheet or cell changed. Read it again.')
+ r.values=[[value]];await ctx.sync()
+ }
+ }
+ return result
+ })
+}
+const liveEdits=new WeakMap()
+async function editLive(s,q,undo){
+ const c=chat(),prior=liveEdits.get(c)
+ if(undo&&!prior)return info('No recent Excel edit in this chat.')
+ const cell=undo?prior.cell:q.cell
+ const old=await liveRange(cell)
+ if(old.raw!==old.formula||typeof old.raw==='string'&&/^[\s\x00-\x1f]*[=+@-]/.test(old.raw))throw Error('Protected formula or special text. Edit directly in Excel.')
+ if(undo&&(prior.id!==old.id||old.raw!==prior.value))throw Error('Excel changed since the edit. Undo stopped.')
+ const value=undo?prior.raw:outputValues([[q.value]])[0][0]
+ if(typeof value==='string'&&value!==q.value&&!undo)throw Error('Use plain text or a number.')
+ const note=old.name+'!'+cell+' · '+JSON.stringify(old.raw)+' → '+JSON.stringify(value)
+ if(!confirm(note+'\n'+(isBn()?'এক্সেলে পরিবর্তন করবেন?':'Apply to the active Excel sheet?')))return
+ await liveRange(cell,old,value)
+ if(undo)liveEdits.delete(c);else liveEdits.set(c,{cell,id:old.id,raw:old.raw,value})
+ answerChat(s,note+(undo?'':'\nUndo with “Undo Excel”.'))
+}
+async function workRequest(s){
+ const src=chatSources.get(chat()),explicit=/^(?:active (?:sheet|excel)|খোলা শিট)\s*[:·]\s*/i
+ const t=s.replace(explicit,'').trim(),q=inspectCells(t)
+ const pane=paneReady&&(explicit.test(s)||!src&&!book()),undo=/^(undo excel|এক্সেল পরিবর্তন ফেরাও)$/i.test(t)
+ const local=book(),attached=src?.items?.length===1&&src.items[0].table
+ const pdf=/(?:pdf|পিডিএফ|পি ডি এফ)/i.test(t)&&(/^(pdf|পিডিএফ)$/i.test(t)||/make|export|save|download|convert|create|generate|বান|দাও|করো|তৈরি/i.test(t))&&!/^(how|what|কীভাবে|কিভাবে)/i.test(t)
+ const xlsx=/^(?:download|export|save)(?: as)? (?:xlsx|excel)|^(?:excel|এক্সেল) ডাউনলোড/i.test(t)
+ busy=true
+ try{
+ if(explicit.test(s)&&!paneReady)throw Error('Open the Excel add-in for a live worksheet.')
+ if(undo||q?.value!==undefined&&pane)return await editLive(s,q,undo)
+ let b=attached&&(!local||src.current)?{name:src.name,data:attached}:local
+ if(pane&&(explicit.test(s)||q||!local))b=await liveRange(q?.cell)
+ if(q){
+ if(!b)throw Error('Open an Excel file or use the Excel add-in.')
+ if(q.value!==undefined){const [,a,n]=q.cell.match(/([A-Z]+)(\d+)/);return stage(setcell(b,num(a),Number(n)-1,q.value),s)}
+ return answerChat(s,cellResults(q,b,b.y,b.x))
+ }
+ const text=src&&!explicit.test(s)&&!attached&&(!local||src.current)?src.text:null
+ if(pdf||xlsx){
+ if(!text&&!b)throw Error('Attach a file, paste data or open a sheet first.')
+ if(xlsx&&text){if(src.receipts)return receiptCommand('excel');return stage(sourceRows(src),s)}
+ const title=(text?src.name:b.name).replace(/[\\/:*?"<>|]/g,'_').slice(0,80)
+ const file=pdf?await fullPDF(title,text||b.data.map((r,i)=>(i+1+(b.y||0))+'   '+r.map((v,j)=>col(j+(b.x||0))+'  '+v).join('    |    ')).join('\n')):new Blob([await writeBook(check(b))],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
+ const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=title+(pdf?'.pdf':'.xlsx');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ answerChat(s,'Download prepared · '+a.download)
+ }
+ }catch(e){info(e.message)}finally{busy=false}
+}
+function sourceRows(src){
+ const rows=[['Source','Line','Text']]
+ for(const x of src.items||[{file:src.name,text:src.text}])x.text.split('\n').forEach((l,i)=>{if(l.trim())rows.push([x.file,String(i+1),l])})
+ return check({name:'Extracted data',data:rows})
+}
+function workIntent(s){
+ if(/[\r\n]/.test(s))return false
+ const t=s.replace(/^(?:active (?:sheet|excel)|খোলা শিট)\s*[:·]\s*/i,'')
+ const q=inspectCells(t),src=chatSources.get(chat())
+ if(q)return s!==t||(paneReady&&(!src&&!book()||s!==t))||((!src||!src.current)&&book()&&q.value===undefined)||src?.items?.length===1&&src.items[0].table&&!book()
+ return paneReady&&/^(undo excel|এক্সেল পরিবর্তন ফেরাও)$/i.test(t)||/^(?:download|export|save)(?: as)? (?:xlsx|excel)$|^(?:excel|এক্সেল) ডাউনলোড|^(pdf|পিডিএফ)$/i.test(t)||/pdf|পিডিএফ|পি ডি এফ/i.test(t)&&/make|export|save|download|convert|create|generate|বান|দাও|করো|তৈরি/i.test(t)&&!/^(how|what|কীভাবে|কিভাবে)/i.test(t)
+}

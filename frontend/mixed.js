@@ -71,6 +71,7 @@ async function captureMixed(file,account=null){
  box.value=[box.value.trimEnd(),text].filter(Boolean).join(' ')
  box.dispatchEvent(new Event('input',{bubbles:true}))
  info('')
+ if(typeof sendAfterVoice!=='undefined'&&sendAfterVoice===session){sendAfterVoice=null;queueMicrotask(()=>{if(chat()===active&&!rec)send()})}
  }
  }
  async function decode(blob){

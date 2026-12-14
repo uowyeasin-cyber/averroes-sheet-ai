@@ -94,9 +94,9 @@ function receiptCommand(s){
  const make=tableRequest(s)||/(?:convert|turn).*(?:excel|spreadsheet)|(?:এক্সেল|শিট).*(?:বানিয়ে|বানিয়ে|কনভার্ট)/i.test(s)||/^(?:excel|এক্সেল|spreadsheet)$/i.test(s)
  const diff=/^(?:subtract|বিয়োগ|বিয়োগ|বিয়োগ করো|বিয়োগ করো|first minus second)[?।]?$/i.test(s)
  if(!make&&!diff&&!/^(?:(?:add|sum|total)(?: up)?(?: all)?(?: the)?(?: receipts?| amounts?| totals?)?|যোগ(?: করে দাও| করো)?|মোট(?: কত| টাকা কত)?|সবগুলো যোগ করে দাও)[?।]?$/i.test(s))return false
- if(items.some(x=>!x.total||!Number.isFinite(cents(x.total))||x.foreign||make&&(!x.date||!x.company))||diff&&items.length!==2){info('Check totals, dates and currency. Subtraction needs exactly two totals.');return true}
+ if(items.some(x=>!x.total||!Number.isFinite(cents(x.total))||x.foreign||make&&(!x.date||!x.company))||diff&&items.length!==2){if(src.items)fileSuggestions(src);info('Check totals, dates and currency. Subtraction needs exactly two totals.');return true}
  if(receiptIssues(items).some(a=>a.length)&&!confirm('Check these warnings before continuing.\n'+receiptIssues(items).flat().join(' · ')+'\nInclude all selected receipts?'))return true
- if(make)separatePreview(receiptSheet(items),s)
+ if(make)(book()?separatePreview:stage)(receiptSheet(items),s)
  else answerChat(s,items.map(x=>x.total).join(diff?' − ':' + ')+' = USD '+(items.reduce((n,x,i)=>n+(diff&&i?-1:1)*cents(x.total),0)/100).toFixed(2))
  return true
 }

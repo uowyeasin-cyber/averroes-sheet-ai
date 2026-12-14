@@ -1,7 +1,7 @@
 // The hosted app and installed web app share the same release.
 function safeReload(){
  if(!state||busy||rec||scanSession||aiBusy||assistantSession||voiceAccount||(window.queueSync&&(!remember||workspaceContent()!==syncBase))||syncSending||$('modal').open||$('msg').value||document.activeElement?.matches?.('textarea,input,[contenteditable=true]'))return false
- if(state.chats.some(c=>c.pending||chatSources.has(c)||c.text))return false
+ if(state.chats.some(c=>c.pending||queuedFiles.has(c)||chatSources.has(c)||c.text))return false
  if(remember)return readSafe(key)===JSON.stringify(state)
  return state.chats.length===1&&!chat().versions.length&&!chat().events.length&&!chat().links.length&&chat().name==='New chat'&&!jobs().length
 }

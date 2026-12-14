@@ -71,3 +71,40 @@ async function exportReport(d,type){
  let link=document.createElement('a');link.download=filename;link.href=URL.createObjectURL(file);link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
  if($('reportStatus'))$('reportStatus').textContent=(type==='share'?'File sharing unavailable. Attach the downloaded PDF manually. ':'Download prepared · ')+filename
 }
+
+// All lines are wrapped and paginated, including Bengali grapheme clusters.
+async function fullPDF(title,body){
+ await document.fonts?.ready
+ const canvas=document.createElement('canvas');canvas.width=1684;canvas.height=1190
+ const ctx=canvas.getContext('2d'),pages=[]
+ let y=0
+ function start(){
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,1684,1190)
+ ctx.fillStyle='#006b57';ctx.font='bold 30px sans-serif';ctx.fillText(title,64,68,1380)
+ ctx.fillText(String(pages.length+1),1550,68)
+ ctx.fillRect(64,92,1556,3);ctx.fillStyle='#142a2a';ctx.font='24px sans-serif';y=140
+ }
+ async function finish(){
+ if(pages.length>=150)throw Error('Over 150 pages. Split this report.')
+ const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.92))
+ pages.push(new Uint8Array(await blob.arrayBuffer()))
+ }
+ start()
+ const seg=Intl.Segmenter&&new Intl.Segmenter()
+ for(let line of body.replace(/\t/g,'    ').split('\n')){
+ do{
+ if(y>1135){await finish();start()}
+ let part=line.slice(0,200)
+ if(part.length<line.length||ctx.measureText(part).width>1540){
+ part=''
+ for(const g of seg?seg.segment(line.slice(0,400)):Array.from(line)){
+ const next=part+(g.segment??g)
+ if(part&&ctx.measureText(next).width>1540)break
+ part=next
+ }
+ }
+ ctx.fillText(part,64,y);y+=35;line=line.slice(part.length)
+ }while(line)
+ }
+ await finish();return pdfBytes(pages)
+}

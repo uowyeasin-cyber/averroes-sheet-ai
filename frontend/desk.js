@@ -25,8 +25,6 @@ const button=(a,t,i='',cl='')=>'<button class="'+cl+'" data-a="'+a+'" data-id="'
 function dialog(title,content){$('modal').innerHTML='<div class="row"><h3>'+esc(title)+'</h3>'+button('close','✕')+'</div>'+content;$('modal').showModal()}
 function closeDlg(){$('modal').close()}
 function ask(label,value,done){dialog(label,'<form id="ask"><input id="value" required maxlength="150" aria-label="Value" value="'+esc(value)+'"><button class="dark">Continue</button></form>');$('value').select();$('ask').onsubmit=e=>{e.preventDefault();let v=$('value').value.trim();if(v){closeDlg();done(v)}}}
-const quotes=[['Give full measure and weigh fairly.','Quran 17:35','https://quran.com/17/35'],['Let trade be based on mutual consent.','Quran 4:29','https://quran.com/4/29'],['Honesty and openness bring blessing to a sale.','Sahih al-Bukhari 2079','https://sunnah.com/bukhari:2079']]
-let qi=0
 let pageIndex=0,lastGrid
 function grid(b,old,page=0){
  const count=Math.max(1,Math.ceil((b.data.length-1)/50))
@@ -37,7 +35,7 @@ function grid(b,old,page=0){
  return '<div class="scroll">'+s+'</table></div>'+nav
 }
 function draw(){
- sourceBadge()
+ sourceBadge();renderFiles()
  $('clarify').hidden=true
  let c=chat(),b=book(),p=c.pending,show=p?.b||b,empty=!show&&!c.events.length
  if(show!==lastGrid){pageIndex=0;lastGrid=show}
@@ -64,9 +62,27 @@ function stage(b,cmd){
 }
 function send(){
  if(rec||busy||aiBusy)return
- let c=chat(),s=$('msg').value.trim();if(!s){if(chatSources.has(c))info('Ask a question about the attachment.');return}detectLanguage(s);save();if($('greeting'))showSlide();
+ let c=chat(),s=$('msg').value.trim();if(queuedFiles.has(c)){detectLanguage(s);return submitFiles(s)}if(!s){if(chatSources.has(c))info('Ask a question about the attachment.');return}detectLanguage(s);save();if($('greeting'))showSlide();
  info('')
- if(excelIntent(s))return excelAction(excelIntent(s))
+ if(!c.pending&&s.includes('\n')&&!chatSources.has(c)){
+ const lines=s.split('\n'),cmd=lines.at(-1).trim()
+ if(/^(?:make a pdf|pdf|export pdf|download pdf|create excel|excel|পিডিএফ বানাও|এক্সেল বানাও)$/i.test(cmd)){
+ const body=lines.slice(0,-1).join('\n').trim()
+ try{
+ attachSource('Pasted text',body)
+ const src=chatSources.get(c);src.current=true
+ let table;try{table=verifiedTable(body)}catch{}
+ src.items=[{file:src.name,text:body,table,kind:table?'Spreadsheet':'Text',summary:keyLines(body)}]
+ s=cmd
+ }catch(e){return info(e.message)}
+ }
+ }
+ if(!c.pending&&book()&&chatSources.get(c)?.current===false&&inspectCells(s)?.value!==undefined){
+ try{return stage(run(s,book()),s)}catch(e){return info(e.message)}
+ }
+ if(!c.pending&&workIntent(s))return workRequest(s)
+ if(!c.pending){try{if(documentAction(s))return}catch(e){return info(e.message)}}
+ if(excelIntent(s)&&!chatSources.has(c))return excelAction(excelIntent(s))
  if(!c.pending&&!chatSources.has(c)&&smartCommand(s))return
  if(!c.pending&&typeof receiptCommand==="function"&&receiptCommand(s))return
  if(!c.pending&&routeChat(s))return
@@ -94,7 +110,7 @@ function history(all=false){
  return d+'<details><summary>'+esc(e.label)+'<small>'+esc(c.name)+' · '+esc(e.time)+'</small></summary><p>'+esc(e.text)+'</p>'+(e.after!==undefined?diff(c.versions[e.before],c.versions[e.after])+button('restore','Review this version',[i,e.after],'pill'):'')+button('resume',e.label==='Command'?'Edit & resend':'Continue chat',[i,j],'pill')+'</details>'
  }).join('')+(!list.length?'<p>No changes yet.</p>':''))
 }
-function openChat(i){window.clearRetryClip?.();aiBusy?.abort();cancelVoice();closeDlg();document.body.classList.remove('open');state.id=i;qi=(qi+1)%3;info('');draw()}
+function openChat(i){window.clearRetryClip?.();aiBusy?.abort();cancelVoice();closeDlg();document.body.classList.remove('open');state.id=i;info('');draw()}
 function propose(i){
  let c=chat();if(c.pending)return info('Finish the preview first.')
  if(!c.versions[i])return info('No more versions in this direction.')
@@ -102,9 +118,16 @@ function propose(i){
 }
 function draft(t){chat().text=t;$('msg').value=t;window.refreshHint?.();save();$('msg').focus()}
 const demo='Create Sales with columns Date, Item, Qty, Amount\n2026-12-12, Coffee, 2, 8.50\n2026-12-12, Tea, 3, 9.00'
-function examples(){dialog('Try a command','<small>Select a command, edit it, then send.</small>'+['Total Sales','Sort by Sales highest first','Average Expenses','Open Excel','Create 5 columns and 10 rows from receipts, company West Market, category Supplies, location Boston',demo,'Create Inventory with columns Product, Price, Stock','Sales নামে ফাইল তৈরি করো কলাম নাম, দাম, সংখ্যা','Set D2 to 12.50','Row 2 Amount = 25','B2 এ চা বসাও','Add column Tax','Rename file Daily Sales',state.memory&&state.headers?'Create Report with columns '+state.headers:''].filter(Boolean).map(t=>'<button data-a="example" style="white-space:pre-wrap">'+esc(t)+'</button>').join(''))}
+function examples(){dialog('Try a command','<small>Select a command, edit it, then send.</small>'+['Make a PDF','Find Coffee','What is in C2?','Active sheet: Set C2 to 25','Undo Excel','Total Sales','Sort by Sales highest first','Average Expenses','Open Excel','Create 5 columns and 10 rows from receipts, company West Market, category Supplies, location Boston',demo,'Create Inventory with columns Product, Price, Stock','Sales নামে ফাইল তৈরি করো কলাম নাম, দাম, সংখ্যা','Set D2 to 12.50','Row 2 Amount = 25','B2 এ চা বসাও','Add column Tax','Rename file Daily Sales',state.memory&&state.headers?'Create Report with columns '+state.headers:''].filter(Boolean).map(t=>'<button data-a="example" style="white-space:pre-wrap">'+esc(t)+'</button>').join(''))}
 async function action(a,id='',el){
  let i=Number(id),c=chat(),b=book(),[x,y]=String(id).split(',').map(Number)
+ if(a==='dropFile'&&!busy){
+ const files=queuedFiles.get(c);if(!files)return
+ files.splice(i,1);if(!files.length)queuedFiles.delete(c)
+ return renderFiles()
+ }
+ if(a==='attach'&&rec){$('file').click();return}
+ if(a==='send'&&rec){sendAfterVoice=rec;return rec.stop()}
  if(a==='micHelp')return micHelp()
  if(!rec&&!busy&&(a==='mic'||a==='voiceAsk')){closeDlg();document.body.classList.remove('open');return dictate()}
  if(a==='mixedStart'||a==='mixedFile'){state.lang='auto';$('lang').value='auto';updateVoiceNotice();closeDlg();return a==='mixedFile'?mixedFile():captureMixed()}
@@ -126,13 +149,15 @@ async function action(a,id='',el){
  case 'dashboard':dashboard();break
  case 'close':closeDlg();break
  case 'menu':document.body.classList.toggle(matchMedia('(max-width:850px)').matches?'open':'collapsed');break
- case 'fresh':if(c.events.length||c.pending||c.text||c.name!=='New chat'||c.links.length){state.chats.push(fresh());openChat(state.chats.length-1)}else openChat(state.id);$('msg').focus();break
+ case 'fresh':if(queuedFiles.has(c)||chatSources.has(c)||c.events.length||c.pending||c.text||c.name!=='New chat'||c.links.length){state.chats.push(fresh());openChat(state.chats.length-1)}else openChat(state.id);$('msg').focus();break
  case 'open':openChat(i);break
  case 'rename':ask('Rename chat',c.name,t=>{c.name=t;log('Renamed chat',t);draw()});break
  case 'examples':examples();break
  case 'example':closeDlg();draft(el.textContent);break
  case 'demo':draft(demo);send();break
  case 'send':send();break
+ case 'reviewPhotos':{const items=chatSources.get(c)?.items;if(items?.every(x=>x.original))reviewGroup(items,items.map(x=>x.original));break}
+ case 'fileTask':if($('msg').value.trim())return info('Send or clear your draft first.');draft(id);send();break
  case 'attach':if(c.pending)return info('Finish the current preview first.');$('file').click();break
 
  case 'discard':if(jobs()[c.pending.job])jobs()[c.pending.job].status='Cancelled';c.text=c.pending.cmd;c.pending=null;log('Preview cancelled');draw();break
@@ -141,7 +166,7 @@ async function action(a,id='',el){
  let previous=book()?.data||[],seen=new Set(),duplicates=0
  for(let row of next.data.slice(1)){let k=JSON.stringify(row);if(seen.has(k))duplicates++;seen.add(k)}
  if(duplicates&&next.data.length>previous.length&&!confirm(duplicates+' repeated rows found. Keep duplicates?'))return
- if(jobs()[c.pending.job])jobs()[c.pending.job].status='Completed';let old=c.pos;c.pos=c.versions.push(next)-1;c.pending=null
+ if(jobs()[c.pending.job])jobs()[c.pending.job].status='Completed';let old=c.pos;c.pos=c.versions.push(next)-1;c.pending=null;if(chatSources.has(c))chatSources.get(c).current=false
  c.undoStack??=[];if(old>=0)c.undoStack.push(old);c.redoStack=[]
  if(state.memory)state.headers=next.data[0].join(', ')
  log(old<0?'Created workbook':'Changes applied',cmd,{before:old,after:c.pos});draw();if(!remember&&!window.queueSync&&!readSafe(key+'.access')&&!asked){asked=true;askStorage()}break}
@@ -239,8 +264,8 @@ async function importFile(f){
 }
 document.addEventListener('click',e=>{let el=e.target.closest('[data-a]');if(el)action(el.dataset.a,el.dataset.id,el).catch(e=>info(e.message))})
 document.addEventListener('keydown',e=>{if(e.target.id==='note'&&e.key==='Enter')access();if(e.target.matches('td')&&e.key==='Enter')e.target.click()})
-$('msg').oninput=e=>{$('voiceFallback').hidden=true;chat().text=e.target.value;let previous=isBn();if(chat().text.trim())detectLanguage(chat().text);if(previous!==isBn()&&$('greeting')){slide=0;showSlide()}scheduleDraftSave();info('');e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px'}
-$('msg').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!busy){e.preventDefault();send()}}
+$('msg').oninput=e=>{$('voiceFallback').hidden=true;chat().text=e.target.value;let previous=isBn();if(chat().text.trim())detectLanguage(chat().text);if(previous!==isBn()&&$('greeting')){showSlide()}scheduleDraftSave();info('');e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px'}
+$('msg').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!busy){e.preventDefault();if(rec){sendAfterVoice=rec;rec.stop()}else send()}}
 $('msg').addEventListener('pointerdown',()=>{if(rec)rec.stop()})
 document.addEventListener('keydown',e=>{if(rec&&e.key==='Escape'){e.preventDefault();cancelVoice()}})
 window.addEventListener('pagehide',cancelVoice)

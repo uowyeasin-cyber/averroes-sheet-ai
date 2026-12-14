@@ -82,7 +82,7 @@ async function checkpoint(){
 }
 function forgetSync(){try{localStorage.removeItem(key+'.sync')}catch{}}
 function canReceive(){
- return !busy&&!rec&&!aiBusy&&!syncSending&&!$('modal').open&&!$('msg').value&&!state.chats.some(c=>c.pending||chatSources.has(c))&&!(state.jobs||[]).some(t=>!['Completed','Cancelled'].includes(t.status))
+ return !busy&&!rec&&!aiBusy&&!syncSending&&!$('modal').open&&!$('msg').value&&!state.chats.some(c=>c.pending||queuedFiles.has(c)||chatSources.has(c))&&!(state.jobs||[]).some(t=>!['Completed','Cancelled'].includes(t.status))
 }
 async function refreshCloud(){
  if(!identity||refreshing||document.hidden||!remember||!canReceive())return

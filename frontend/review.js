@@ -103,9 +103,9 @@ function scanSuggestions(s){
 }
 async function recognize(s){
  const attempt=s.attempt=(s.attempt||0)+1
- s.running=true;scanSuggestions(s);clearTimeout(expiry)
+ s.running=true;if(!s.silent)scanSuggestions(s);clearTimeout(expiry)
  const watchdog=setTimeout(()=>{
- if(scanSession===s&&s.attempt===attempt&&s.running){s.attempt++;releaseReader();s.running=false;scanSuggestions(s);$('scanError').textContent='Scan timed out. Close and retry with a smaller photo.';busy=false}
+ if(scanSession===s&&s.attempt===attempt&&s.running){s.attempt++;releaseReader();s.running=false;if(s.silent)return;scanSuggestions(s);$('scanError').textContent='Scan timed out. Close and retry with a smaller photo.';busy=false}
  },60000)
  try{
  if(location.protocol==='file:')throw Error('Use the Chrome extension or hosted app to read photos.')
@@ -133,7 +133,7 @@ async function recognize(s){
  let result=(await reader.recognize(cv)).data
  if(s!==scanSession||s.attempt!==attempt)return
  if(badRead(result.text,result.confidence)&&!s.detail){
- $('scanStatus').textContent='Checking a second layout…'
+ if(!s.silent)$('scanStatus').textContent='Checking a second layout…'
  await reader.setParameters({tessedit_pageseg_mode:'11'})
  if(s!==scanSession||s.attempt!==attempt)return
  const alt=(await reader.recognize(cv)).data
@@ -141,9 +141,9 @@ async function recognize(s){
  if(alt.text.trim()&&alt.confidence>result.confidence&&(!badRead(alt.text,alt.confidence)||alt.text.trim().length>=result.text.trim().length*.65))result=alt
  }
  s.text=result.text.trim();s.score=result.confidence;s.edited=false
- $('scanText').value=s.text;$('scanError').textContent=''
- }catch(e){if(scanSession===s&&s.attempt===attempt){releaseReader();$('scanError').textContent=location.protocol==='file:'?e.message:'Reading failed. Retry with a clearer crop or a single language.'}}
- finally{clearTimeout(watchdog);if(s===scanSession&&s.attempt===attempt){s.running=false;scanSuggestions(s);expiry=setTimeout(releaseReader,120000)}}
+ if(!s.silent){$('scanText').value=s.text;$('scanError').textContent=''}
+ }catch(e){if(scanSession===s&&s.attempt===attempt){releaseReader();if(s.silent)return;$('scanError').textContent=location.protocol==='file:'?e.message:'Reading failed. Retry with a clearer crop or a single language.'}}
+ finally{clearTimeout(watchdog);if(s===scanSession&&s.attempt===attempt){s.running=false;if(!s.silent)scanSuggestions(s);expiry=setTimeout(releaseReader,120000)}}
 }
 function previewPhoto(id,b,label){
  if(id!==-1&&state.chats[id].pending)throw Error('This workbook already has a preview. Finish it first.')
@@ -250,6 +250,7 @@ function captureVoice(){
  box.value=[original.trimEnd(),heard].filter(Boolean).join(' ')
  box.dispatchEvent(new Event('input',{bubbles:true}))
  info(message)
+ if(typeof sendAfterVoice!=='undefined'&&sendAfterVoice===session){sendAfterVoice=null;queueMicrotask(()=>{if(chat()===active&&!rec)send()})}
  }
  rec=session
  $('voiceFallback').hidden=true;$('voiceBar').hidden=false

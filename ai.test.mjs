@@ -159,3 +159,44 @@ assert.equal(wb.worksheets.length,2)
 assert.equal(wb.worksheets[1].getCell('B2').value,262.5)
 console.log('10 example receipt texts, duplicate and tax checks, Excel audit roundtrip passed')
 vm.runInContext("state.chats=[fresh()];state.id=0;state.jobs=[];$('msg').value='';assert(safeReload());chat().text='draft';assert(!safeReload());chat().text='';chatSources.set(chat(),{text:'file'});assert(!safeReload())",harness)
+
+harness.confirm=()=>true
+await vm.runInContext(String.raw`
+(async()=>{
+ state.chats=[fresh()];state.id=0
+ let n=0
+ const oldRead=readOneFile
+ readOneFile=async f=>{n++;return receiptRead('West Market\nDate 2026-12-'+(10+n)+'\nTOTAL $26.25',96,f.name)}
+ intake(Array.from({length:10},(_,i)=>({name:'Photo '+i,type:'image/png',size:120})))
+ assert.equal(n,0)
+ draft('এই দশটা রিসিপ্ট দিয়ে একটা এক্সেল শিট তৈরি করো')
+ await send()
+ assert.equal(n,10);assert.equal(chat().pending.b.data.length,11)
+ readOneFile=oldRead
+ state.chats=[fresh()]
+ assert.equal(inspectCells('চা কোথায় আছে?').term,'চা')
+ assert.equal(inspectCells('B২ এ ২৫ বসাও').value,'25')
+ assert.equal(inspectCells('What is in C2?').cell,'C2')
+ assert.match(cellResults({term:'tea'},{name:'test',data:[['Tea']]},4,3),/D5/)
+ let v=12,formula=false,mutate=false
+ paneReady=true
+ globalThis.Excel={run:async fn=>fn({sync:async()=>{},workbook:{worksheets:{getActiveWorksheet:()=>({name:'Store',id:1,load(){},getRange:()=>({load(){},columnIndex:1,rowIndex:1,rowCount:1,columnCount:1,text:[[String(v)]],formulas:[[formula?'=10+2':v]],get values(){return [[v]]},set values(a){v=a[0][0]}})})}}})}
+ globalThis.confirm=()=>{if(mutate)v=38;return true}
+ draft('Set B2 to 19');await send();assert.equal(v,19)
+ draft('Undo Excel');await send();assert.equal(v,12)
+ formula=true;draft('Set B2 to 19');await send();assert.equal(v,12)
+ formula=false;mutate=true;draft('Set B2 to 19');await send();assert.equal(v,38)
+})()
+`,harness)
+console.log('Deferred 10-photo command, live Excel edit, undo, conflict and formula protection passed with mocks')
+harness.Blob=Blob;harness.TextEncoder=TextEncoder
+await vm.runInContext(String.raw`
+(async()=>{
+ const drawn=[]
+ document.createElement=()=>({getContext:()=>({fillRect(){},measureText:t=>({width:t.length*20}),fillText:t=>drawn.push(t)}),toBlob:fn=>fn(new Blob(['test']))})
+ const pdf=await fullPDF('Test',Array.from({length:70},(_,i)=>'row '+i).join('\n'))
+ assert.match(await pdf.text(),/\/Count 3 /);assert(drawn.includes('row 69'))
+ paneReady=false;state.chats=[fresh()];state.id=0
+ draft('Name,Price\nTea,4\nExcel');await send();assert.equal(chat().pending.b.data[1][0],'Tea')
+})()
+`,harness)

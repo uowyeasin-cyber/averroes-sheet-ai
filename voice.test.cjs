@@ -25,14 +25,14 @@ async function test(){
  const old=request
  await run("action('cancelVoice')");unlocked();assert.equal($('msg').value,'draft')
  run('captureVoice()');old.onend();old.onerror({error:'network'});assert(ctx.rec)
- await run("action('attach')");unlocked();assert($('file').clicked)
+ await run("action('attach')");assert(ctx.rec);assert($('file').clicked);await run("action('cancelVoice')");unlocked()
  run('captureVoice()');await run("action('paste')");assert($('msg').focused);unlocked()
  run('captureVoice()');request.onerror({error:'not-allowed'});unlocked();assert.equal($('voiceFallback').hidden,false)
  run('captureVoice()');request.onstart();assert.equal(timers.get(id).ms,12000);timers.get(id).cb();unlocked()
  run('captureVoice()');speak('দশটা row');run('rec.stop()');assert.equal(timers.get(id).ms,1200);timers.get(id).cb();unlocked()
  assert.equal($('msg').value,'draft দশটা row')
  run('captureVoice()');speak('English',true);request.onend();speak('আরো কথা',true);run('rec.stop()');request.onend();unlocked();assert.equal($('msg').value,'draft দশটা row English আরো কথা')
- run('captureVoice()');speak('hello');await run("action('send')");request.onend();unlocked()
+ let sent=0;ctx.queueMicrotask=queueMicrotask;ctx.send=()=>sent++;run('captureVoice()');speak('hello');await run("action('send')");request.onend();await Promise.resolve();unlocked();assert.equal(sent,1)
  run('captureVoice()');speak('hello',true);assert.equal(timers.get(id).ms,5000);timers.get(id).cb();unlocked()
  assert($('msg').value.endsWith('hello'))
  let level=0
