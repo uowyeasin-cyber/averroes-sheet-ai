@@ -7,16 +7,32 @@ const write=(f,s)=>fs.writeFileSync(output+f,s)
 fs.cpSync('frontend',output,{recursive:true,filter:f=>!f.endsWith('.zip')})
 const html=read('frontend/index.html')
  .replace('<title>', '<meta name="sheet-local-web" content="1"><title>')
- .replace('<button data-a="shareApp"', '<a href="SheetAI.xml" download style="color:inherit;padding:12px">Download Excel add-in</a><a target="_blank" rel="noopener" href="https://averroes-sheet-ai-ya7.brightgeode2048.chatgpt.site/" style="color:inherit;padding:12px">Cloud workspace ↗</a><button hidden data-a="shareApp"')
- .replace('<div id="note"', '<small style="display:block;text-align:center;opacity:.8">Device workspace · No account sync</small><div id="note"')
+ .replace('<button data-a="shareApp"', '<a href="SheetAI.xml" download style="color:inherit;padding:12px">Download Excel add-in</a><a href="SheetAI-local.zip" download style="color:inherit;padding:12px">Download local app</a><a target="_blank" rel="noopener" href="https://averroes-sheet-ai-ya7.brightgeode2048.chatgpt.site/" style="color:inherit;padding:12px">Cloud workspace ↗</a><button hidden data-a="shareApp"')
+ .replace('<div id="note"', '<small style="display:block;text-align:center;opacity:.8">Free · Device only · No API key</small><div id="note"')
 write('index.html',html)
 write('pane.html',html.replace('<title>','<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script><title>'))
 write('SheetAI.xml',read('Excel/SheetAI.xml').replaceAll('https://localhost:3443',base).replace('3.0.1.0','3.1.0.0'))
-write('assistant.js',read('frontend/assistant.js').replace('!hostedKit()','true').replace('hostedKit()?Object.entries','true?Object.entries'))
+write('assistant.js',read('frontend/assistant.js').replace('!hostedKit()','true').replace('AI models','Free AI').replace('Qwen 2.5 · On device','Qwen 2.5 · Free on this device'))
 write('updates.js',read('frontend/updates.js').replace('if(identity&&hostedKit())','if(location.protocol==="https:")'))
 write('connect.js',read('frontend/connect.js').replace(/<b>Excel add-in · Test setup<\/b><p>.*?<\/p>/,'<a href="SheetAI.xml" download>Download Excel add-in</a><p>Excel Online → Home → Add-ins → More Settings → Upload My Add-in. Select SheetAI.xml. Your organization must allow custom add-ins.</p>'))
 const hash=createHash('sha256')
 for(const f of fs.readdirSync('frontend',{recursive:true}).sort())if(!f.endsWith('.zip')&&fs.statSync('frontend/'+f).isFile())hash.update(fs.readFileSync('frontend/'+f))
-for(const f of ['publish.mjs','worker/index.mjs','api/plan.js','Excel/SheetAI.xml'])hash.update(fs.readFileSync(f))
+for(const f of ['publish.mjs','worker/index.mjs','local.cjs','Excel/SheetAI.xml'])hash.update(fs.readFileSync(f))
 write('release.js','const sheetRelease="'+hash.digest('hex').slice(0,24)+'"')
 if(!read(output+'pane.html').includes('office.js')||read(output+'SheetAI.xml').includes('localhost'))throw Error('Invalid hosted manifest')
+import {createRequire} from 'node:module'
+const {zipSync,strToU8}=createRequire(import.meta.url)('./frontend/readers/fflate.js')
+const entries={
+ 'local.cjs':strToU8(read('local.cjs')),
+ 'Start.cmd':strToU8('@echo off\r\ncd /d "%~dp0"\r\nnode local.cjs\r\npause\r\n'),
+ 'README.txt':strToU8('Sheet AI | Free device edition\nExtract the whole folder. Install Node.js LTS if needed. On Windows open Start.cmd. Other systems run node local.cjs and visit http://127.0.0.1:37481 in a browser. Close the terminal to stop.\nUse only with permission on a trusted device. No account separation within one browser profile. Save and back up your work before clearing browser data. No cloud sync. Local models download on first use. Browser dictation can use a remote speech service. Check OCR and calculations. Local copies need a fresh download for updates.\n')
+}
+for(const f of fs.readdirSync(output,{recursive:true})){
+ if(!fs.statSync(output+f).isFile()||['pane.html','SheetAI.xml','SheetAI-local.zip'].includes(f))continue
+ let data=fs.readFileSync(output+f)
+ if(f==='index.html')data=strToU8(data.toString().replace(/<a href="SheetAI.xml".*?<button hidden data-a="shareApp"/,'<button hidden data-a="shareApp"'))
+ if(f==='mixed.js')data=strToU8(data.toString().replace("location.protocol==='https:'","window.isSecureContext"))
+ if(f==='connect.js')data=strToU8(data.toString().replace(/<a href="SheetAI.xml".*?<\/p>/,'<p>Use Export to save an Excel file. The local edition runs separately from Excel.</p>'))
+ entries['app/'+f]=data
+}
+fs.writeFileSync(output+'SheetAI-local.zip',zipSync(entries,{level:5}))
