@@ -36,14 +36,14 @@ function modelMenu(quick=false){
  provider.value=quick===true?'freeRouter':aiMode()||''
  provider.onchange=()=>{
  const id=provider.value
- $('useModel').hidden=false
+ $('useModel').style.removeProperty('display')
  err.textContent=''
  if(id==='freeRouter'){
  fields.innerHTML='<button type="button" class="dark" id="freeLogin">Connect OpenRouter Free</button><small>লগইন করে অনুমতি দিন। কোনো ক্রেডিট কিনতে হবে না। এই সেশনের জন্য সংযোগ থাকবে।</small><details><summary>Use an existing key</summary><a target="_blank" rel="noopener noreferrer" href="https://openrouter.ai/keys">Get an OpenRouter key ↗</a><input id="secret" type="password" autocomplete="off" spellcheck="false" placeholder="API key for this session"></details><small>Free models only. Limits apply. You approve each online request. Text goes to OpenRouter and its selected provider. Use only with permission for business data. The key stays in memory.</small>'
  $('freeLogin').hidden=location.hostname!=='averroes-sheet-ai.vercel.app'
  $('freeLogin').onclick=()=>connectFree(provider,fields,err)
- $('useModel').hidden=true
- $('secret').oninput=()=>$('useModel').hidden=!$('secret').value.trim()
+ $('useModel').style.setProperty('display','none','important')
+ $('secret').oninput=()=>$('useModel').style.setProperty('display',$('secret').value.trim()?'block':'none','important')
  return
  }
  if(!id){fields.innerHTML='<p>Use commands such as “Total Sales”, “Sort by Sales desc” or “Set C2 to 25”. No key required.</p>';return}
