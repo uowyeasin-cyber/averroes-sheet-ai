@@ -41,7 +41,7 @@ function modelMenu(quick=false){
  if(id==='freeRouter'){
  fields.innerHTML='<button type="button" class="dark" id="freeLogin">Connect OpenRouter Free</button><small>লগইন করে অনুমতি দিন। কোনো ক্রেডিট কিনতে হবে না। এই সেশনের জন্য সংযোগ থাকবে।</small><details><summary>Use an existing key</summary><a target="_blank" rel="noopener noreferrer" href="https://openrouter.ai/keys">Get an OpenRouter key ↗</a><input id="secret" type="password" autocomplete="off" spellcheck="false" placeholder="API key for this session"></details><small>Free models only. Limits apply. You approve each online request. Text goes to OpenRouter and its selected provider. Use only with permission for business data. The key stays in memory.</small>'
  $('freeLogin').hidden=location.hostname!=='averroes-sheet-ai.vercel.app'
- $('freeLogin').onclick=()=>connectFree(provider,fields,err)
+ $('freeLogin').onclick=()=>connectFree(provider,fields,err,quick===true)
  $('useModel').style.setProperty('display','none','important')
  $('secret').oninput=()=>$('useModel').style.setProperty('display',$('secret').value.trim()?'block':'none','important')
  return
@@ -383,66 +383,63 @@ function spokenRequest(raw){
  return raw
 }
 
-async function connectFree(provider,fields,err){
+async function connectFree(provider,fields,err,quick){
  const button=$('freeLogin')
- if(!globalThis.BroadcastChannel||!crypto.subtle){err.textContent='Open in Chrome or use an existing key.';return}
- const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
- const verifier=random(),nonce=random(),channel=new BroadcastChannel('sheet-free-'+nonce)
- const modal=$('modal'),controller=new AbortController()
- let done=false
- function cancel(){
-  done=true;clearTimeout(timer);channel.close();controller.abort()
-  modal.removeEventListener('close',cancel)
-  provider.removeEventListener('change',cancel)
-  button.disabled=false
- }
- const timer=setTimeout(()=>{cancel();err.textContent='Connection timed out. Try again.'},300000)
- modal.addEventListener('close',cancel)
- provider.addEventListener('change',cancel)
+ if(!quick&&!confirm('Sign in on this tab? Save any unsaved files and drafts first.'))return
  button.disabled=true
- err.textContent='Approve in OpenRouter, then return here. Close this panel to cancel.'
- channel.onmessage=async e=>{
-  if(done||!button.isConnected||!modal.open)return cancel()
-  channel.close()
+ try{
+  const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
+  const verifier=random(),nonce=random()
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))
+  const challenge=btoa(String.fromCharCode(...new Uint8Array(hash))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+  if(!button.isConnected||!$('modal').open)return
+  sessionStorage.setItem('sheet.free.pkce',JSON.stringify({verifier,nonce,expires:Date.now()+600000}))
+  const params=new URLSearchParams({callback_url:location.origin+'/',state:nonce,code_challenge:challenge,code_challenge_method:'S256'})
+  location.assign('https://openrouter.ai/auth?'+params)
+ }catch{err.textContent='Allow site storage or use an existing key.'}
+ finally{button.disabled=false}
+}
+async function finishFree(params){
+ const fail=msg=>{if(!$('modal').open)modelMenu(true);if($('aiError'))$('aiError').textContent=msg;else info(msg)}
+ try{
+  const pending=JSON.parse(sessionStorage.getItem('sheet.free.pkce')||'null')
+  sessionStorage.removeItem('sheet.free.pkce')
+  const code=params.get('code')
+  if(!pending||!code||pending.expires<Date.now()||(params.has('state')&&params.get('state')!==pending.nonce))
+   return fail('আবার Connect OpenRouter Free চাপুন। একই ট্যাবে অনুমতি দিন।')
+  modelMenu(true)
+  const button=$('freeLogin'),modal=$('modal'),provider=$('provider')
+  button.disabled=true
+  $('aiError').textContent='Connecting to OpenRouter…'
+  const controller=new AbortController()
+  const cancel=()=>controller.abort()
+  provider.addEventListener('change',cancel,{once:true})
+  modal.addEventListener('close',cancel,{once:true})
+  const timer=setTimeout(cancel,25000)
   try{
-   if(!e.data)throw Error()
-   const res=await fetch('https://openrouter.ai/api/v1/auth/keys',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:e.data,code_verifier:verifier,code_challenge_method:'S256'}),cache:'no-store',credentials:'omit',redirect:'error',signal:controller.signal})
+   const res=await fetch('https://openrouter.ai/api/v1/auth/keys',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,code_verifier:pending.verifier,code_challenge_method:'S256'}),cache:'no-store',credentials:'omit',redirect:'error',signal:controller.signal})
    if(!res.ok)throw Error()
    const {key}=await res.json()
    if(typeof key!=='string'||!key.trim())throw Error()
-   if(done||!button.isConnected||!modal.open||provider.value!=='freeRouter')return
-   cancel()
+   if(!button.isConnected||!modal.open||controller.signal.aborted)return
    resetAI()
    assistantSession={provider:'freeRouter',token:key,model:'openrouter/free'}
    $('aiLabel').textContent='AI · OpenRouter Free'
-   fields.replaceChildren();closeDlg();info('OpenRouter Free connected for this session.')
-  }catch{if(!done){cancel();err.textContent='Could not connect. Try again or use an existing key.'}}
- }
- try{
-  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))
-  if(done)return
-  const challenge=btoa(String.fromCharCode(...new Uint8Array(hash))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
-  const params=new URLSearchParams({callback_url:location.origin+'/?sheetLogin='+nonce,state:nonce,code_challenge:challenge,code_challenge_method:'S256'})
-  const link=document.createElement('a')
-  link.href='https://openrouter.ai/auth?'+params
-  link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open sign-in again ↗'
-  err.append(' ',link);link.click()
- }catch{cancel();err.textContent='Use an existing key or try Chrome.'}
+   closeDlg();info('OpenRouter Free connected for this session.')
+  }catch{
+   if(button.isConnected&&modal.open)fail('Could not connect. Try again or use an existing key.')
+  }finally{clearTimeout(timer);button.disabled=false;modal.removeEventListener('close',cancel);provider.removeEventListener('change',cancel)}
+ }catch{fail('Allow site storage and retry.')}
 }
 if(typeof window!=='undefined'&&window.addEventListener&&typeof location!=='undefined'&&location.hostname==='averroes-sheet-ai.vercel.app'){
- const params=new URLSearchParams(location.search),login=params.get('sheetLogin')
- if(login&&/^[a-f0-9]{64}$/.test(login)){
+ const params=new URLSearchParams(location.search)
+ if(params.has('code')||params.has('error')||params.get('free')==='1'){
   history.replaceState(null,'','/')
-  const code=params.get('state')===login&&params.get('code')
-  const channel=new BroadcastChannel('sheet-free-'+login)
-  channel.postMessage(code||null);channel.close()
-  window.addEventListener('load',()=>{
-   document.body.inert=false
-   document.body.textContent='Return to your original Sheet AI tab to check the connection.'
-   window.close()
+  window.addEventListener('load',async()=>{
+   if(!deviceEdition)return
+   while(document.body.inert)await new Promise(r=>setTimeout(r,100))
+   if(params.has('code')||params.has('error'))return finishFree(params)
+   if(!$('modal').open)modelMenu(true)
   })
- }else if(params.get('free')==='1'){
-  history.replaceState(null,'','/')
-  window.addEventListener('load',()=>{if(deviceEdition&&!$('modal').open)modelMenu(true)})
  }
 }
