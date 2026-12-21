@@ -1,17 +1,27 @@
 function receiptRead(text,score,file){
- const f=photoFields(text),raw=digits(text),flags=[]
- const money=label=>{
- const hits=[...raw.matchAll(new RegExp('^\\s*(?:'+label+')\\s*[:=]?\\s*(?:USD|\\$)?\\s*([\\d,.]+)\\s*$','gim'))]
- return hits.length===1?cents(hits[0][1]):NaN
+ const f=photoFields(text),raw=digits(text).replace(/^\s*[A-Z]{2}\s+[\d.]+\s*%\s*tax\s+/gim,'Tax '),flags=[]
+ const amount=(name,label)=>{
+ const rows=raw.split(/\r?\n/).map(x=>x.trim()).filter(x=>new RegExp('^(?:'+label+')(?:\\s|:|=|\\$|$)','i').test(x))
+ if(!rows.length)return null
+ if(rows.length>1){flags.push('Check multiple '+name+' lines');return NaN}
+ const m=rows[0].match(/(?:^|[\s:=])[-+]?\s*(?:USD\s*)?\$?\s*([\d,]+(?:\.\d{1,2})?)\s*$/i)
+ if(!m||!Number.isFinite(cents(m[1]))){flags.push('Check '+name);return NaN}
+ return cents(m[1])
  }
- const sub=money('sub\\s*total|উপমোট'),tax=money('(?:sales )?tax|vat|কর')
+ const sub=amount('subtotal','sub\\s*total|উপমোট'),tax=amount('tax','(?:sales )?tax|vat|কর')
+ const tip=amount('tip','tip|gratuity'),discount=amount('discount','discount|coupon'),fee=amount('fee','service charge|delivery fee|service fee')
+ if(/\b(?:refund|void|return receipt)\b/i.test(text))flags.push('Check refund or void before recording an expense')
+ if(/\b(?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|1[0-2])[-/](?:\d{4}|\d{2})\b/.test(raw))flags.push('Verify US date (MM/DD)')
  const kind=/invoice|চালান/i.test(text)?'Invoice':f.total||/receipt|subtotal|রসিদ|রিসিট/i.test(text)?'Receipt':/message|online|typing|yesterday|[0-9]:[0-9]{2} (am|pm)/i.test(text)?'Possible conversation':'Text or screenshot'
  if(badRead(text,score))flags.push('Check scan')
+ if(f.company&&!text.toLowerCase().includes(f.company.toLowerCase()))flags.push('Verify merchant name')
  if(!f.company)flags.push('Check company')
+ if(/\btax\b/i.test(raw)&&tax===null)flags.push('Check tax breakdown')
  if(!f.date)flags.push('Missing or ambiguous date')
  if(!f.total)flags.push('Check total')
  if(f.foreign)flags.push('Non-USD currency')
- if(f.total&&Number.isFinite(sub+tax)&&sub+tax!==cents(f.total))flags.push('Subtotal + tax differs from total')
+ const expected=sub+tax+tip+fee-discount
+ if(f.total&&sub!==null&&Number.isFinite(expected)&&expected!==cents(f.total))flags.push('Total differs from subtotal, tax, fees, tips and discounts')
  return {...f,file,text,kind,flags}
 }
 function receiptIssues(items){
@@ -19,7 +29,8 @@ function receiptIssues(items){
  return items.map((x,i)=>[...x.flags,...(x.total&&keys.indexOf(keys[i])!==i?['Possible duplicate']:[])])
 }
 function receiptSheet(items){
- return check({name:'Receipt expenses',data:[['Date','Company','Expenses','Currency','Receipt','Review'],...items.map((x,i)=>[x.date,x.company,x.total,'USD',x.file,receiptIssues(items)[i].join(' · ')||'Reviewed'])]})
+ const issues=receiptIssues(items)
+ return check({name:'Receipt expenses',data:[['Date','Company','Expenses','Currency','Receipt','Review'],...items.map((x,i)=>[x.date,x.company,x.total,'USD',x.file,issues[i].join(' · ')||'Reviewed'])]})
 }
 async function scanGroup(files){
  if(!files.length||files.length>20||files.some(f=>!photoFile(f)||f.size>12000000)||files.reduce((n,f)=>n+f.size,0)>60000000)return info('Select 1–20 images, up to 12 MB each and 60 MB total.')
@@ -35,7 +46,7 @@ async function scanGroup(files){
 }
 function reviewGroup(items,files){
  const urls=files.map(f=>URL.createObjectURL(f))
- dialog('Review '+items.length+' photos','<div class="receipts"><small>Check each total against the original. Only USD expenses are supported. Uncheck unrelated photos.</small><div id="groupList"></div><p id="sumGroup"></p><button class="dark" id="groupMake">Preview Excel + audit</button><button id="groupAsk">Ask about selected text</button><small id="groupError" role="alert"></small></div>')
+ dialog('Review '+items.length+' photos','<div class="receipts"><small>Check each total against the original. USD only · US dates (MM/DD/YYYY). Uncheck unrelated photos.</small><div id="groupList"></div><p id="sumGroup"></p><button class="dark" id="groupMake">Preview Excel + audit</button><button id="groupAsk">Ask about selected text</button><small id="groupError" role="alert"></small></div>')
  $('modal').addEventListener('close',()=>urls.forEach(u=>URL.revokeObjectURL(u)),{once:true})
  const selected=()=>items.filter((x,i)=>$('include'+i).checked)
  const refresh=()=>{
@@ -94,6 +105,9 @@ function receiptCommand(s){
  const make=tableRequest(s)||/(?:convert|turn).*(?:excel|spreadsheet)|(?:এক্সেল|শিট).*(?:বানিয়ে|বানিয়ে|কনভার্ট)/i.test(s)||/^(?:excel|এক্সেল|spreadsheet)$/i.test(s)
  const diff=/^(?:subtract|বিয়োগ|বিয়োগ|বিয়োগ করো|বিয়োগ করো|first minus second)[?।]?$/i.test(s)
  if(!make&&!diff&&!/^(?:(?:add|sum|total)(?: up)?(?: all)?(?: the)?(?: receipts?| amounts?| totals?)?|যোগ(?: করে দাও| করো)?|মোট(?: কত| টাকা কত)?|সবগুলো যোগ করে দাও)[?।]?$/i.test(s))return false
+ if(make&&src.items?.length===items.length&&src.items.every(x=>x.original)&&items.some(x=>!x.total||!Number.isFinite(cents(x.total))||x.foreign||!x.date||!x.company)){
+ reviewGroup(items.map(x=>({...x})),src.items.map(x=>x.original));return true
+ }
  if(items.some(x=>!x.total||!Number.isFinite(cents(x.total))||x.foreign||make&&(!x.date||!x.company))||diff&&items.length!==2){if(src.items)fileSuggestions(src);info('Check totals, dates and currency. Subtraction needs exactly two totals.');return true}
  if(receiptIssues(items).some(a=>a.length)&&!confirm('Check these warnings before continuing.\n'+receiptIssues(items).flat().join(' · ')+'\nInclude all selected receipts?'))return true
  if(make)(book()?separatePreview:stage)(receiptSheet(items),s)
@@ -118,5 +132,7 @@ function addReceiptAudit(wb,b){
  sh.addRow(['Total included',sum/100,bad+' excluded · snapshot at export']).font={bold:true}
  sh.addRow(['By company'])
  for(const [co,n] of by)sh.addRow([co,n/100])
- sh.getColumn(2).numFmt='#,##0.00'
+ sh.getColumn(2).numFmt='"$"#,##0.00'
+ sh.getColumn(3).alignment={wrapText:true}
+ sh.getRow(1).height=26
 }

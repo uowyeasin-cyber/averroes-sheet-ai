@@ -97,6 +97,19 @@ async function test(){
  assert.equal($('retryBn').hidden,false)
  await run('captureMixed()');listener(messages[0]);worker.onmessage({data:{text:'temporary',phrase:true}})
  run('cancelVoice()');unlocked();assert.equal($('msg').value,base+' আমার sales')
+ const before=$('msg').value
+ let attempts=0,released=0,recovered
+ ctx.navigator.permissions={query:async()=>({state:'granted'})}
+ ctx.navigator.mediaDevices.getUserMedia=async()=>{attempts++;return {getTracks:()=>[{stop:()=>released++}]}}
+ ctx.MediaRecorder=class{start(){this.state='recording'}stop(){this.state='inactive';queueMicrotask(()=>{this.ondataavailable({data:new Blob(['sound'])});this.onstop?.()})}}
+ ctx.captureMixed=(blob,_,lang)=>{recovered={blob,lang}}
+ run('captureVoice()');request.onstart();await new Promise(r=>setImmediate(r))
+ run('cancelVoice()');await new Promise(r=>setImmediate(r))
+ assert(!recovered);assert.equal(released,1);unlocked()
+ run('captureVoice()');request.onstart();await new Promise(r=>setImmediate(r))
+ request.onerror({error:'no-speech'});await new Promise(r=>setImmediate(r))
+ assert.equal(recovered.lang,'bn');assert.equal(recovered.blob.size,5)
+ assert.equal(released,2);assert.equal(attempts,2);assert.equal($('msg').value,before);unlocked()
  console.log('Live draft, stop, cancel, fallback, mixed input and action switching passed')
 }
 test().catch(e=>{console.error(e);process.exitCode=1})

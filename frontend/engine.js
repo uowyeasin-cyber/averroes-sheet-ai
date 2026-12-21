@@ -70,10 +70,12 @@ async function writeBook(b){
  let wb=new ExcelJS.Workbook(),sh=wb.addWorksheet('Data',{views:[{state:'frozen',ySplit:1}]})
  let n=Math.max(...b.data.map(r=>r.length))
  sh.columns=Array.from({length:n},(_,i)=>({width:Math.min(48,Math.max(14,...b.data.map(r=>String(r[i]??'').length+5)))}))
+ const currencyIndex=b.data[0].findIndex(h=>/^currency$/i.test(String(h).trim()))
  b.data.forEach((r,y)=>{
  let row=sh.addRow(r.map(v=>y&&/^-?(0|[1-9]\d*)(\.\d+)?$/.test(v)&&v.length<15?Number(v):String(v)))
  row.height=y?21:27
- for(let x=1;x<=n;x++){let c=row.getCell(x);c.font={name:'Calibri',size:11,bold:!y,color:{argb:y?'FF20342F':'FFFFFFFF'}};c.alignment={vertical:'middle',indent:1};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:!y?'FF126452':y%2?'FFFFFFFF':'FFF1F7F5'}}}
+ for(let x=1;x<=n;x++){let c=row.getCell(x);if(y&&(currencyIndex<0||/^USD$/i.test(r[currencyIndex]))&&typeof c.value==='number'&&/^(sales|amount|expenses?|cost|refunds?|tax|total|tip)$/i.test(b.data[0][x-1]))c.numFmt='"$"#,##0.00'
+ c.font={name:'Calibri',size:11,bold:!y,color:{argb:y?'FF20342F':'FFFFFFFF'}};c.alignment={vertical:'middle',indent:1};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:!y?'FF126452':y%2?'FFFFFFFF':'FFF1F7F5'}}}
  })
  sh.autoFilter='A1:'+col(n-1)+'1'
  if(typeof addReceiptAudit==="function")addReceiptAudit(wb,b)

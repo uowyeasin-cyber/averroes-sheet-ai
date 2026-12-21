@@ -31,10 +31,12 @@ const mapping=b=>aliases.map(list=>b.data[0].findIndex(v=>list.includes(String(v
 function ledger(b,map=mapping(b)){
  let [di,ci,si,ki,ei,ri,ai,ti,hi]=map,typed=si<0&&ki<0&&ei<0&&ri<0&&ai>=0&&ti>=0
  if(di<0||(!typed&&[si,ki,ei,ri].every(i=>i<0)))return null
+ const currency=b.data[0].findIndex(h=>/^(currency|মুদ্রা)$/i.test(String(h).trim()))
  let records=[],bad=[],missing=false
  for(let j=1;j<b.data.length;j++){
  let r=b.data[j],parts=String(r[di]||'').trim().split(/[T ]/),date=asDate(parts[0]),hour=asHour(r[hi]||parts[1]),company=String(r[ci]||'Unassigned').trim()||'Unassigned',values=[si,ki,ei,ri].map(i=>r[i]??'')
  if(!r.some(v=>String(v).trim()))continue
+ if(currency>=0&&!/^(?:USD|US\$|\$)$/i.test(String(r[currency]??'').trim())){bad.push(j+1);continue}
  if(typed){
  let kind=String(r[ti]||'').toLowerCase().trim(),k=aliases.slice(2,6).findIndex(arr=>arr.includes(kind))
  if(k<0||!String(r[ai]??'').trim()){bad.push(j+1);continue}

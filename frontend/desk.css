@@ -131,3 +131,5 @@ dialog:has(#entryPanel){width:min(96vw,1040px);max-height:93dvh}
 
 #retryBn[hidden],#retryEn[hidden]{display:none!important}
 #box #msg{max-height:min(26dvh,210px);overflow-y:auto}
+
+#voiceFallback [hidden],#voiceFallback[hidden],#voiceBar[hidden],#voiceBar [hidden],#freeLogin[hidden],#stopAI[hidden]{display:none!important}

@@ -18,7 +18,7 @@ assert.equal(photoFields('মোট টাকা ১২.৫০').total,'12.50')
 assert(photoFields('Total ৳ ২৫').foreign)
 assert.equal(photoFields('Total 30\nTotal 40').total,'')
 assert.equal(photoFields('Subtotal 30').total,'')
-assert.equal(photoFields('Date 01/02/2026').date,'')
+assert.equal(photoFields('Date 01/02/2026').date,'2026-01-02')
 f.type=4
 let b=ledgerEntry(null,f)
 assert.equal(b.data[1].join(','),'2026-12-13,West Market,Expense,26.25')

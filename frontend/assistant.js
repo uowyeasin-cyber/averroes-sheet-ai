@@ -9,10 +9,16 @@ function resetAI(){
 }
 async function cloudCall(data,signal,onText){
  if(data.provider==='freeRouter'){
- if(!deviceEdition||!data.token)throw Error('Connect your OpenRouter key first.')
+ if(!data.token||(!deviceEdition&&!hostedKit()&&!window.Office))throw Error('Connect your OpenRouter key first.')
  if(navigator.onLine===false)throw Error('Offline. Your draft stays here. Reconnect or use local AI.')
- const res=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+data.token,'Content-Type':'application/json'},credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal,body:JSON.stringify({model:'openrouter/free',messages:data.messages,stream:!!data.stream,max_tokens:1200})})
- if(!res.ok)throw Error(res.status===401?'Check your OpenRouter API key.':res.status===429?'Free AI limit reached. Retry later or switch to local AI.':'Free AI unavailable. Try again or switch to local AI.')
+ let res
+ for(let attempt=0;attempt<2;attempt++){
+ res=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+data.token,'Content-Type':'application/json'},credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal,body:JSON.stringify({model:'openrouter/free',messages:data.messages,stream:!!data.stream,max_tokens:data.probe?12:1200})})
+ if(attempt||![502,503,504].includes(res.status)||signal?.aborted)break
+ await new Promise(resolve=>setTimeout(resolve,350))
+ signal?.throwIfAborted()
+ }
+ if(!res.ok)throw Error(res.status===402?'Free quota unavailable. Use built-in commands or try later.':res.status===401?'Check your OpenRouter API key.':res.status===429?'Free AI limit reached. Retry later or switch to local AI.':'Free AI unavailable. Try again or switch to local AI.')
  if(onText&&res.headers.get('content-type')?.includes('text/event-stream'))return readAnswerStream(res,onText)
  const result=(await res.json()).choices?.[0]
  if(result?.finish_reason!=='stop'||typeof result.message?.content!=='string')throw Error('Incomplete AI response. No changes made.')
@@ -31,7 +37,7 @@ async function cloudCall(data,signal,onText){
 }
 function assistantName(id){return id==='freeRouter'?'OpenRouter Free':aiProviders[id]}
 function modelMenu(quick=false){
- dialog('AI models','<div class="prefs aiPrefs"><label>AI assistant<select id="provider"><option value="">Built-in commands · Free</option>'+(mixedAvailable()?'<option value="local">Qwen 2.5 · On device</option>':'')+(deviceEdition&&location.protocol==='https:'?'<option value="freeRouter">Online · OpenRouter Free</option>':'')+(hostedKit()?Object.entries(aiProviders).map(([id,name])=>'<option value="'+id+'">'+name+'</option>').join(''):'')+'</select></label><div id="modelFields"></div><small id="aiError" role="status"></small><button class="dark" id="useModel">Use model</button></div>')
+ dialog('AI models','<div class="prefs aiPrefs"><label>AI assistant<select id="provider"><option value="">Built-in commands · Free</option>'+(mixedAvailable()?'<option value="local">Qwen 2.5 · On device</option>':'')+((deviceEdition||hostedKit()||window.Office)&&location.protocol==='https:'?'<option value="freeRouter">Online · OpenRouter Free</option>':'')+(hostedKit()?Object.entries(aiProviders).map(([id,name])=>'<option value="'+id+'">'+name+'</option>').join(''):'')+'</select></label><div id="modelFields"></div><small id="aiError" role="status"></small><button class="dark" id="useModel">Use model</button></div>')
  const provider=$('provider'),fields=$('modelFields'),err=$('aiError')
  provider.value=quick===true?'freeRouter':aiMode()||''
  provider.onchange=()=>{
@@ -40,7 +46,19 @@ function modelMenu(quick=false){
  err.textContent=''
  if(id==='freeRouter'){
  fields.innerHTML='<button type="button" class="dark" id="freeLogin">Connect OpenRouter Free</button><small>লগইন করে অনুমতি দিন। কোনো ক্রেডিট কিনতে হবে না। এই সেশনের জন্য সংযোগ থাকবে।</small><details><summary>Use an existing key</summary><a target="_blank" rel="noopener noreferrer" href="https://openrouter.ai/keys">Get an OpenRouter key ↗</a><input id="secret" type="password" autocomplete="off" spellcheck="false" placeholder="API key for this session"></details><small>Free models only. Limits apply. You approve each online request. Text goes to OpenRouter and its selected provider. Use only with permission for business data. The key stays in memory.</small>'
- $('freeLogin').hidden=location.hostname!=='averroes-sheet-ai.vercel.app'
+ $('freeLogin').hidden=!freeLoginHost()||!!window.Office
+ if(aiMode()==='freeRouter'){
+ const test=document.createElement('button')
+ test.textContent='Test free AI · sends only “Reply OK”'
+ test.onclick=async()=>{
+ test.disabled=true;err.textContent='Checking…'
+ try{
+ const result=await cloudCall({...assistantSession,probe:true,messages:[{role:'user',content:'Reply OK'}]},AbortSignal.timeout(25000))
+ err.textContent=result.text.trim()?'Live response received · OpenRouter Free':'Empty reply'
+ }catch(e){err.textContent=e.message}finally{test.disabled=false}
+ }
+ fields.prepend(test)
+ }
  $('freeLogin').onclick=()=>connectFree(provider,fields,err,quick===true)
  $('useModel').style.setProperty('display','none','important')
  $('secret').oninput=()=>$('useModel').style.setProperty('display',$('secret').value.trim()?'block':'none','important')
@@ -366,6 +384,7 @@ function fastChoice(id,list){
 // Normalize unambiguous spoken spreadsheet instructions only. Keep the draft verbatim.
 function spokenRequest(raw){
  let s=raw.replace(/^(?:(?:can|could|would) you (?:please )?|please |দয়া করে |দয়া করে |আমাকে )/i,'').replace(/[।.!?]+$/,'').trim()
+ if(/^(?:ei |sob |shob |এই |সব )?(?:receipts?|photos?|files?|ছবি|রিসিট|রসিদ)(?:গুলো|gulo)? (?:diye |দিয়ে |দিয়ে |theke |থেকে )?(?:ekta |একটা )?(?:excel|এক্সেল)(?:\s*(?:sheet|শিট))? (?:banaw|banao|বানাও|বানিয়ে দাও|বানিয়ে দাও|করে দাও|kore dao)[.!?। -]*$/i.test(s)&&chatSources.has(chat()))return 'excel'
  if(/^(?:amake )?(?:ekta )?(?:excel|এক্সেল)(?:\s*(?:sheet|শিট))?\s+(?:banaw|banao|banau|banai dao|kore dao|বানাও|করে দাও)[.!?। -]*$/i.test(s)&&chatSources.has(chat()))return 'excel'
  const nums='zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ')
  const bn='শূন্য এক দুই তিন চার পাঁচ ছয় সাত আট নয় দশ এগারো বারো তেরো চৌদ্দ পনেরো ষোলো সতেরো আঠারো উনিশ বিশ'.split(' ')
@@ -383,6 +402,9 @@ function spokenRequest(raw){
  return raw
 }
 
+function freeLoginHost(){
+ return ['averroes-sheet-ai.vercel.app','averroes-sheet-ai-ya7.brightgeode2048.chatgpt.site'].includes(location.hostname)
+}
 async function connectFree(provider,fields,err,quick){
  const button=$('freeLogin')
  if(!quick&&!confirm('Sign in on this tab? Save any unsaved files and drafts first.'))return
@@ -431,12 +453,12 @@ async function finishFree(params){
   }finally{clearTimeout(timer);button.disabled=false;modal.removeEventListener('close',cancel);provider.removeEventListener('change',cancel)}
  }catch{fail('Allow site storage and retry.')}
 }
-if(typeof window!=='undefined'&&window.addEventListener&&typeof location!=='undefined'&&location.hostname==='averroes-sheet-ai.vercel.app'){
+if(typeof window!=='undefined'&&window.addEventListener&&typeof location!=='undefined'&&freeLoginHost()){
  const params=new URLSearchParams(location.search)
  if(params.has('code')||params.has('error')||params.get('free')==='1'){
   history.replaceState(null,'','/')
   window.addEventListener('load',async()=>{
-   if(!deviceEdition)return
+   if(!deviceEdition&&!hostedKit())return
    while(document.body.inert)await new Promise(r=>setTimeout(r,100))
    if(params.has('code')||params.has('error'))return finishFree(params)
    if(!$('modal').open)modelMenu(true)

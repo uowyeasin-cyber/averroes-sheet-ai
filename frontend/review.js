@@ -19,18 +19,22 @@ function photoFields(t){
  const lines=digits(t).split(/\r?\n/).map(s=>s.trim()).filter(Boolean)
  let amounts=[],dates=[],company=''
  for(const line of lines){
- let v=line.match(/^(?:grand total|total(?: amount| due| paid)?|amount paid|amount due|balance due|মোট(?: টাকা)?|সর্বমোট)\s*[:=]?\s*(?:USD|\$|৳|BDT)?\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s*$/i)
+ let v=line.match(/^(?:grand\s+total|final total|total(?: amount| due| paid| sale| purchase)?|amount paid|amount due|balance due|মোট(?: টাকা)?|সর্বমোট)\s*[:=]?\s*(?:USD\s*\$?|US\$|\$|৳|BDT)?\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s*(?:USD)?\s*$/i)
  if(v)amounts.push(v[1].replaceAll(',',''))
- let d=line.match(/\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b/)||line.match(/\b\d{1,2}\/(?:1[3-9]|2\d|3[01])\/\d{4}\b/)
- if(d&&asDate(d[0]))dates.push(asDate(d[0]))
- if(!d){
- const day=line.match(/\b(1[3-9]|2\d|3[01])[-/](0?[1-9]|1[0-2])[-/](\d{4})\b/)
- if(day){const dt=asDate(day[3]+'-'+day[2]+'-'+day[1]);if(dt)dates.push(dt)}
+ for(const d of line.matchAll(/\b(?:(\d{4})[-/](\d{1,2})[-/](\d{1,2})|(\d{1,2})[-/](\d{1,2})[-/](\d{4}|\d{2}))\b/g)){
+ const year=d[1]||(d[6].length===2?'20':'')+d[6]
+ const date=asDate([year,d[2]||d[4],d[3]||d[5]].join('-'))
+ if(/\d{1,2}[-/]\d{1,2}[-/]\d{2,4}/.test(line.slice(0,d.index)))continue
+ if(date&&+year>=1900&&+year<=new Date().getFullYear()+1&&!/expires?|expiry|valid until/i.test(line.slice(0,d.index)))dates.push(date)
  }
  let c=line.match(/^(?:company|merchant|vendor|কোম্পানি)\s*[:=]\s*(.+)$/i)
  if(c)company=c[1]
  }
- return {total:amounts.length===1?amounts[0]:'',date:dates.length===1?dates[0]:'',company:company||(/^[\p{L}][\p{L}\p{M} &'’.-]{2,48}$/u.test(lines[0]||'')?lines[0]:''),foreign:/৳|€|£|₹|\b(?:BDT|MYR|RM|EUR|GBP|INR)\b/i.test(t)}
+ const header=lines.slice(0,5).join(' ')
+ const store=header.match(/\b(?:walmart|target|cvs\/pharmacy|walgreens|costco wholesale|the home depot)\b/i)
+ if(!company&&store&&lines.slice(0,4).some(l=>l.replace(/^[^a-z]+/i,'').toLowerCase().startsWith(store[0].toLowerCase())))company=store[0]
+ else if(!company&&/\balmart\b/i.test(header)&&/save money\.?\s+live better/i.test(header))company='Walmart'
+ return {total:new Set(amounts).size===1?amounts[0]:'',date:new Set(dates).size===1?dates[0]:'',company:company||(/^[\p{L}][\p{L}\p{M}\d #&’'./-]{2,60}$/u.test(lines[0]||'')?lines[0]:''),foreign:/৳|€|£|₹|\b(?:BDT|MYR|RM|EUR|GBP|INR|CAD|AUD|SGD|MXN)(?![A-Z])/i.test(t)}
 }
 function badRead(t,score){
  let lines=t.split('\n').filter(s=>s.trim()),strange=lines.filter(l=>voiceNoise(l)||/[|<>_]{2,}/.test(l)||l.split(/\s+/).filter(s=>s.length===1).length>3)
@@ -144,13 +148,15 @@ async function recognize(s){
  if(s!==scanSession||s.attempt!==attempt)return
  let result=(await reader.recognize(cv)).data
  if(s!==scanSession||s.attempt!==attempt)return
- if(badRead(result.text,result.confidence)&&!s.detail){
+ const weak=badRead(result.text,result.confidence)
+ const missingTotal=/subtotal|sales tax|receipt/i.test(result.text)&&!photoFields(result.text).total
+ if((weak||missingTotal)&&!s.detail){
  if(!s.silent)$('scanStatus').textContent='Checking a second layout…'
  await reader.setParameters({tessedit_pageseg_mode:'11'})
  if(s!==scanSession||s.attempt!==attempt)return
  const alt=(await reader.recognize(cv)).data
  if(s!==scanSession||s.attempt!==attempt)return
- if(alt.text.trim()&&alt.confidence>result.confidence&&(!badRead(alt.text,alt.confidence)||alt.text.trim().length>=result.text.trim().length*.65))result=alt
+ if(alt.text.trim()&&(alt.confidence>result.confidence&&weak||missingTotal&&photoFields(alt.text).total&&alt.confidence>=72)&&(!badRead(alt.text,alt.confidence)||alt.text.trim().length>=result.text.trim().length*.65))result=alt
  }
  s.text=result.text.trim();s.score=result.confidence;s.edited=false
  if(!s.silent){$('scanText').value=s.text;$('scanError').textContent=''}
@@ -190,7 +196,7 @@ function assistRequest(s){
  })
  $('revise').onclick=()=>{closeDlg();draft(s)}
 }
-function cancelVoice(){rec?.cancel()}
+function cancelVoice(){fallbackVersion++;rec?.cancel()}
 let fallbackVersion=0
 function keyboardVoice(){
  fallbackVersion++
@@ -205,6 +211,7 @@ function micRestricted(){
 }
 function voiceFallback(message){
  const version=++fallbackVersion,bn=state.lang==='bn-BD'||isBn()
+ $('keyboardVoice').hidden=true
  $('keyboardVoice').textContent=bn?'কিবোর্ডের মাইক':'Use keyboard mic'
  $('localMic').hidden=true
  const restricted=micRestricted()
@@ -221,8 +228,43 @@ function voiceFallback(message){
  }
  info(message)
  $('voiceFallback').hidden=false
+ $('helpMic').hidden=!(restricted||/blocked|allow|permission|অনুমতি|মাইক বন্ধ/i.test(message))
  $('helpMic').textContent=bn?'অনুমতি':'Permissions'
  if(typeof micLink==='function')micLink(bn,restricted||/blocked|allow|permission|অনুমতি|মাইক বন্ধ/i.test(message))
+}
+// If browser dictation fails, keep the same utterance for local transcription.
+// Only open the backup stream after a grant. No second permission prompt.
+let preferRecorder=false
+function canRecordVoice(){
+ return typeof MediaRecorder!=='undefined'&&navigator.mediaDevices?.getUserMedia&&typeof mixedAvailable==='function'&&mixedAvailable()
+}
+function voiceBackup(){
+ let recorder,stream,closed=false
+ const chunks=[]
+ const release=()=>stream?.getTracks().forEach(t=>t.stop())
+ async function start(){
+ try{
+ if(!canRecordVoice()||!navigator.permissions?.query)return
+ const permission=await navigator.permissions.query({name:'microphone'})
+ if(closed||permission.state!=='granted')return
+ stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1}})
+ if(closed)return release()
+ recorder=new MediaRecorder(stream,{audioBitsPerSecond:64000})
+ recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+ recorder.onerror=release
+ recorder.start()
+ }catch{release()}
+ }
+ function finish(recover){
+ closed=true
+ try{
+ if(recorder?.state!=='recording')return false
+ if(recover)recorder.onstop=()=>recover(new Blob(chunks,{type:recorder.mimeType}))
+ recorder.stop()
+ return !!recover
+ }catch{return false}finally{release()}
+ }
+ return {start,finish}
 }
 function captureVoice(){
  if(rec)return rec.stop()
@@ -233,13 +275,15 @@ function captureVoice(){
  if(state.lang==='auto')return captureMixed()
 
  const bn=state.lang==='bn-BD',R=window.SpeechRecognition||window.webkitSpeechRecognition
+ if((preferRecorder||!R)&&canRecordVoice())return captureMixed(null,null,bn?'bn':'en')
+ const backup=voiceBackup()
  const failed=bn?'মাইক চালু হয়নি। কিবোর্ডের মাইক ব্যবহার করুন।':'Voice unavailable here. Try your keyboard mic or open the site in Chrome.'
- const silent=bn?'কথা ধরা পড়েনি। ভাষা ও মাইকের অনুমতি দেখুন।':'No words detected. Check the language and microphone permission.'
+ const silent=bn?'কথা ধরা পড়েনি। মাইক চাপুন, আবার বলুন।':'No words detected. Tap the mic to retry.'
  let r
- try{r=new R()}catch{return voiceFallback(failed)}
+ try{r=new R()}catch{return canRecordVoice()?captureMixed(null,null,bn?'bn':'en'):voiceFallback(failed)}
  const active=chat(),source=state,box=$('msg'),original=box.value,oldHeight=box.style.height
  let heard='',prefix='',timer,stopping=false,done=false,continuing=false,lastResult=0,roundText=''
- const session={keep:()=>finish(true),cancel:()=>finish(false),stop(){
+ const session={keep:()=>finish(true,'',false),cancel:()=>finish(false),stop(){
  if(stopping)return finish(true)
  stopping=true
  info(bn?'লেখা নিচ্ছি…':'Finishing…')
@@ -250,18 +294,28 @@ function captureVoice(){
  clearTimeout(timer)
  timer=setTimeout(()=>finish(true,heard?'':silent),ms)
  }
- function finish(keep,message=''){
+ function finish(keep,message='',retry=true){
  if(done||rec!==session)return
  done=true;clearTimeout(timer);rec=null
  box.readOnly=false;$('lang').disabled=false;$('mic').classList.remove('on')
  $('mic').title='Dictate';$('voiceBar').hidden=true
  try{r.abort()}catch{}
+ const rescue=keep&&retry&&!heard&&source===state&&active===chat()&&canRecordVoice()
+ if(rescue)preferRecorder=true
+ const version=fallbackVersion
+ const recovering=backup.finish(rescue?clip=>{
+ if(version!==fallbackVersion||source!==state||active!==chat()||rec||busy||box.value!==original)return
+ if(clip.size>0)captureMixed(clip,null,bn?'bn':'en')
+ else info(silent)
+ }:null)
  if(active!==chat()||source!==state)return
  box.value=original;box.style.height=oldHeight;info('')
  const submit=typeof sendAfterVoice!=='undefined'&&sendAfterVoice===session
  if(submit)sendAfterVoice=null
  if(!keep)return
  if(loopingSpeech(heard))return voiceFallback(bn?'একই কথা বারবার এসেছে। আবার বলুন।':'Repeated speech ignored. Your draft is unchanged.')
+ if(recovering)return info(bn?'রেকর্ডিং থেকে লেখা নিচ্ছি…':'Reading recording…')
+ if(rescue)return info(bn?'আবার মাইক চাপুন। এবার ডিভাইসে লেখা হবে।':'Tap the mic again for on-device transcription.')
  if(!heard)return voiceFallback(message||silent)
  box.value=[original.trimEnd(),heard].filter(Boolean).join(' ')
  box.dispatchEvent(new Event('input',{bubbles:true}))
@@ -281,7 +335,8 @@ function captureVoice(){
  r.lang=state.lang;r.maxAlternatives=3;r.continuous=true;r.interimResults=true
  r.onstart=()=>{
  if(done||stopping)return
- info(bn?'শুনছি · বাংলা':'Listening · English')
+ if(!continuing)backup.start()
+ info(bn?'মাইক চালু · কথা বলুন':'Mic on · Speak now')
  arm(continuing?5000:12000)
  }
  r.onresult=e=>{
@@ -308,14 +363,14 @@ function captureVoice(){
  r.onspeechend=()=>{if(!done&&!stopping&&heard)arm(5000)}
  r.onerror=e=>{
  const reason={
- 'not-allowed':bn?'লাইভ ভয়েস চালু হয়নি। কিবোর্ডের মাইক ব্যবহার করুন।':'Live voice unavailable. Try your keyboard mic.',
+ 'not-allowed':bn?'মাইকের অনুমতি দিন।':'Allow microphone access.',
  'audio-capture':bn?'মাইক পাওয়া যায়নি।':'No microphone available.',
  'no-speech':silent,
  network:bn?'ভয়েস সার্ভিসে সংযোগ হয়নি।':'Speech service could not connect. Try keyboard dictation.'
  }[e.error]||failed
- finish(true,heard?(bn?'আংশিক লেখা এসেছে। মিলিয়ে নিন।':'Partial dictation. Review before sending.'):reason)
+ finish(true,heard?(bn?'আংশিক লেখা এসেছে। মিলিয়ে নিন।':'Partial dictation. Review before sending.'):reason,!['not-allowed','audio-capture'].includes(e.error))
  }
- r.onspeechstart=()=>{if(!done&&!stopping)arm(45000)}
+ r.onspeechstart=()=>{if(!done&&!stopping){info(bn?'শব্দ পাচ্ছি…':'Sound detected…');arm(45000)}}
  r.onend=()=>{
  if(done)return
  if(!stopping&&roundText&&Date.now()-lastResult<5000&&active===chat()&&source===state){

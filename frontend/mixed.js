@@ -1,7 +1,7 @@
 let speechWorker,voiceExpiry
 const mixedAvailable=()=>location.protocol==='https:'&&typeof Worker!=='undefined'
 function unloadSpeech(){
- clearTimeout(voiceExpiry);speechWorker?.terminate();speechWorker=null
+ clearTimeout(voiceExpiry);speechWorker?.terminate();speechWorker=null;globalThis.speechReady=false
 }
 function mixedPrompt(){
  const bn=isBn()
@@ -43,12 +43,13 @@ function watchSpeech(){
  ctx.createMediaStreamSource(stream).connect(analyser)
  }catch{analyser=null}
  },
+ signal(){return analyser&&ctx?.state==='running'?frames>0:null},
  paused(ms){
  if(!analyser||ctx.state!=='running')return false
  analyser.getFloatTimeDomainData(data)
  let energy=0
  for(const v of data)energy+=v*v
- if(energy/data.length>0.0001){last=ms;frames++}
+ if(energy/data.length>0.000025){last=ms;frames++}
  return frames>=3&&ms-last>=3200
  },
  close(){if(ctx){ctx.close().catch(()=>{});ctx=null;analyser=null}}
@@ -83,6 +84,9 @@ async function captureMixed(file,account=null,locale='auto'){
  function onphrase({data,final}){
  if(ended||!channel||modelError||!speechWorker)return
  if(data.length){
+ let peak=0
+ for(const n of data)peak=Math.max(peak,Math.abs(n))
+ if(peak>0&&peak<0.25){const gain=Math.min(12,0.65/peak);for(let i=0;i<data.length;i++)data[i]*=gain}
  waiting++;received=true
  speechWorker.postMessage({audio:data,phrase:true,locale},[data.buffer])
  }
@@ -109,14 +113,14 @@ async function captureMixed(file,account=null,locale='auto'){
  try{recorder.stop()}catch{return end('Recording stopped. Please retry.')}
  release();watch(5000)
  }}
- function watch(ms){clearTimeout(deadline);deadline=setTimeout(()=>end('Voice timed out. Try a shorter clip or use the keyboard mic.'),ms)}
+ function watch(ms){clearTimeout(deadline);deadline=setTimeout(()=>end('Voice timed out. Try a shorter clip.'),ms)}
  function release(){monitor?.close();stream?.getTracks().forEach(t=>t.stop())}
  function end(problem='',text=''){
  if(ended)return
  ended=true;preparing?.close();preparing=null;clearTimeout(flushTimer);channel?.close();channel=null;controller?.abort();clearTimeout(deadline);clearInterval(interval)
  if(recorder?.state==='recording')try{recorder.stop()}catch{}
  release()
- if(!text&&!account&&(!problem||modelError||waiting||problem.includes('timed out')))unloadSpeech()
+ if(!text&&!account&&(modelError||waiting||decoding||problem.includes('timed out')))unloadSpeech()
  else voiceExpiry=setTimeout(unloadSpeech,120000)
  if(rec!==session)return
  const submit=typeof sendAfterVoice!=='undefined'&&sendAfterVoice===session
@@ -147,7 +151,7 @@ async function captureMixed(file,account=null,locale='auto'){
  return text&&!voiceNoise(text)?end('',text):end('No speech detected.')
  }catch{return end('Voice service unavailable.')}
  }
- info('Reading speech on this device…')
+ info(isBn()?'ডিভাইসে লেখা হচ্ছে · প্রথমবার প্রায় ১০০ MB':'Transcribing locally · First use about 100 MB')
  try{
  const context=new OfflineAudioContext(1,1,16000)
  const audio=await context.decodeAudioData(await blob.arrayBuffer())
@@ -160,7 +164,7 @@ async function captureMixed(file,account=null,locale='auto'){
  }
  let peak=0
  for(const n of samples)peak=Math.max(peak,Math.abs(n))
- if(peak<0.001)return end('Audio is silent. Check the microphone or choose a different clip.')
+ if(peak<0.001)return end(isBn()?'রেকর্ডিং নীরব। মাইক মিউট আছে কি না দেখুন।':'Silent recording. Check the input and mute switch.')
  if(peak<0.25){const gain=Math.min(12,0.65/peak);for(let i=0;i<samples.length;i++)samples[i]*=gain}
  if(modelError||!speechWorker)return end('Voice model unavailable. Check your connection and tap Retry recording.')
  speechWorker.postMessage({audio:samples,locale},[samples.buffer])
@@ -190,18 +194,23 @@ async function captureMixed(file,account=null,locale='auto'){
  clearInterval(interval);release()
  if(ended)return
  savedClip=new Blob(parts,{type:recorder.mimeType})
- if(!channel&&!received)return decode(savedClip)
+ if(!received&&(!channel||flushed))return decode(savedClip)
  if(modelError||!speechWorker)return end('Voice model offline. Retry the recording.')
  decoding=true;watch(180000)
  if(!stopped&&channel)channel.finish()
  complete()
  }
- recorder.onerror=()=>end('Recording failed. Try a voice file or keyboard dictation.')
+ recorder.onerror=()=>end('Recording failed. Please retry.')
  recorder.start();started=Date.now()
  const tick=()=>{
  const secs=Math.floor((Date.now()-started)/1000)
+ if(modelError)return session.stop()
  if(secs>=180||monitor.paused(Date.now()-started))return session.stop()
- info((account?aiProviders[account.provider]:'শুনছি · Listening')+' · '+secs+'s'+loading)
+ if(monitor.signal()===false){
+ if(secs>=15)return end(isBn()?'শব্দ আসেনি। ডিভাইসের ইনপুট মাইক বা মিউট দেখুন।':'No sound. Check your selected input and mute switch.')
+ return info((isBn()?'মাইক চালু · শব্দের অপেক্ষায়':'Mic on · Waiting for sound')+' · '+secs+'s'+loading)
+ }
+ info((account?aiProviders[account.provider]:(monitor.signal()===true?(isBn()?'শব্দ পাচ্ছি':'Sound detected'):(isBn()?'রেকর্ড হচ্ছে':'Recording')))+' · '+secs+'s'+loading)
  }
  tick();interval=setInterval(tick,250);watch(185000)
  }
@@ -236,7 +245,7 @@ async function captureMixed(file,account=null,locale='auto'){
  }
  if(file)await decode(file)
  else speechWorker.postMessage({prepare:true})
- }catch(e){end(e.name==='NotAllowedError'?(isBn()?'মাইক বন্ধ। সাইটের অনুমতিতে মাইক চালু করুন।':'Microphone blocked. Check site permissions.'):'Microphone unavailable. Try a recording or keyboard mic.')}
+ }catch(e){end(e.name==='NotAllowedError'?(isBn()?'মাইক বন্ধ। সাইটের অনুমতিতে মাইক চালু করুন।':'Microphone blocked. Check site permissions.'):'Microphone unavailable. Check your audio input.')}
 }
 // Keep one failed recording in RAM for a short retry, never in saved chats or sync.
 let retryTimeout

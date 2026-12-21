@@ -54,7 +54,7 @@ async function readOneFile(f,job){
  if(doc instanceof Blob){
  const bitmap=await createImageBitmap(doc,{imageOrientation:'from-image'})
  if(job.cancelled){bitmap.close();throw Error('Cancelled')}
- const s={silent:true,bitmap,rotation:0,enhance:true,mode:state.photoLang||'ben+eng',text:''}
+ const s={silent:true,bitmap,rotation:0,enhance:true,mode:state.photoLang||(state.lang==='en-US'?'eng':'ben+eng'),text:''}
  scanSession=s
  try{await recognize(s);text=s.text;score=s.score??0}
  finally{if(scanSession===s)scanSession=null;bitmap.close()}
@@ -77,7 +77,7 @@ function overview(items,bn){
 function documentAction(s){
  const src=chatSources.get(chat()),items=src?.items
  if(!items)return false
- const convert=tableRequest(s)&&!/columns?|কলাম|^how |কীভাবে|কিভাবে/i.test(s)
+ const convert=(tableRequest(s)||/^(?:excel|এক্সেল)$/i.test(s)&&items.some(x=>x.total||x.table))&&!/columns?|কলাম|^how |কীভাবে|কিভাবে/i.test(s)
  const bn=isBn()
  if(/^(?:summary|summari[sz]e(?: this)?|key points|সারাংশ|মূল তথ্য|কি আছে|কী আছে)[?।]?$/i.test(s)){
  answerChat(s,overview(items,bn));fileSuggestions(src);return true
@@ -144,6 +144,7 @@ async function submitFiles(s){
  if(!prev||prev.items){
  src.items=all;src.current=true
  if(all.every(x=>x.kind==='Receipt'||x.kind==='Invoice'))src.receipts=all
+ else delete src.receipts
  }
  queuedFiles.delete(c);renderFiles()
  }catch(e){info(e.message);return}

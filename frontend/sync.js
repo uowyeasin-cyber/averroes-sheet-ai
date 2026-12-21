@@ -13,22 +13,23 @@ function syncPanel(){
  go.disabled=true;off.disabled=true;status.textContent='Checking…'
  try{
  const r=await syncRequest()
- if(!status.isConnected||epoch!==syncEpoch)return
  const raw=r.status===404?'':await r.text()
+ if(!status.isConnected||epoch!==syncEpoch)return
  const remote=raw&&verifySnapshot(raw)
  const rev=remote?r.headers.get('X-Version'):'new'
  if(!rev)throw Error('Missing cloud version.')
  status.textContent=remote?'Cloud version · '+new Date(remote.created).toLocaleString()+' · '+remote.w.chats.length+' chats. Choose which copy to keep.':'No synced workspace yet.'
- go.disabled=false;go.textContent=remote?'Use this device and replace cloud copy':'Start sync from this device'
+ go.disabled=false;off.disabled=false;go.textContent=remote?'Use this device and replace cloud copy':'Start sync from this device'
  const enable=()=>{
  forgetSync();syncRev=rev;window.queueSync=queueSave;closeDlg();checkpoint()
  if(remote&&syncBase)info('Cloud copy loaded. Sync active.')
  else queueSave()
  }
- go.onclick=()=>{if(remote&&!confirm('Replace the cloud workspace with this device’s chats and sheets?'))return;syncBase='';enable()}
+ go.onclick=()=>{if(syncSending||epoch!==syncEpoch||!status.isConnected)return;if(remote&&!confirm('Replace the cloud workspace with this device’s chats and sheets?'))return;syncBase='';enable()}
  if(remote){
  const pull=document.createElement('button');pull.textContent='Load cloud copy and sync';pull.className='dark';go.className='';go.before(pull)
  pull.onclick=()=>{
+ if(syncSending||epoch!==syncEpoch||!status.isConnected)return
  if(!confirm('Replace local chats and drafts? Back up first. Local scheduled tasks will be cleared.'))return
  resetAI();disconnectSpeech();state=remote.w;state.jobs=[];$('lang').value=state.lang;draw()
  syncBase=workspaceContent();enable()
@@ -117,7 +118,8 @@ async function refreshCloud(){
 }
 function startCache(){
  setTimeout(refreshCloud,400)
- setInterval(refreshCloud,60000)
+ setInterval(refreshCloud,30000)
+ window.addEventListener('focus',refreshCloud)
  document.addEventListener('visibilitychange',refreshCloud)
  window.addEventListener('online',refreshCloud)
 }
