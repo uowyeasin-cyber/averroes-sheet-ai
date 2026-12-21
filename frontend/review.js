@@ -68,7 +68,7 @@ function discardScan(){
 }
 async function scanPhoto(file,queue=null){
  cancelVoice()
- const s={queue,url:URL.createObjectURL(file),file,rotation:0,mode:state.photoLang||(state.lang==='en-US'?'eng':'ben+eng'),text:'',enhance:true,running:false}
+ const s={queue,url:URL.createObjectURL(file),file,rotation:0,mode:state.photoLang||'eng',text:'',enhance:true,running:false}
  scanSession=s
  dialog(queue?.auto?'Reading photo '+(queue.items.length+1)+' of '+queue.files.length:queue?'Review receipt '+(queue.items.length+1)+' of '+queue.files.length:'Review photo','<div id="scanView"></div>')
  $('modal').addEventListener('close',()=>{if(s===scanSession){if(s.queue)batch=null;info('');discardScan();$('scanView')?.remove()}},{once:true})
@@ -387,6 +387,6 @@ function captureVoice(){
 function inputSettings(){
  const bn=isBn()
  dialog(bn?'ভয়েস ও ছবি':'Voice & photos','<div class="permission"><label>'+(bn?'কথার ভাষা':'Voice language')+'<select id="speech">'+(mixedAvailable()?'<option value="auto">Auto · বাংলা + English</option>':'')+'<option value="en-US">English</option><option value="bn-BD">বাংলা</option></select></label><small>'+(bn?'Auto ডিভাইসেই কাজ করে। লাইভ ভয়েস ব্রাউজারের স্পিচ সার্ভিস ব্যবহার করতে পারে।':'Auto runs locally. Live dictation may use your browser’s speech service.')+'</small></div><div class="permission"><label>'+(bn?'ছবির ভাষা':'Photo language')+'<select id="photoMode"><option value="ben+eng">বাংলা + English</option><option value="eng">English</option><option value="ben">বাংলা</option></select></label></div><button id="applySettings" class="dark">'+(bn?'সেভ করুন':'Save')+'</button><button data-a="settings">← '+(bn?'সেটিংস':'Settings')+'</button>')
- $('speech').value=state.lang;$('photoMode').value=state.photoLang||(state.lang==='en-US'?'eng':'ben+eng')
+ $('speech').value=state.lang;$('photoMode').value=state.photoLang||'eng'
  $('applySettings').onclick=()=>{state.lang=$('speech').value;state.photoLang=$('photoMode').value;$('lang').value=state.lang;updateVoiceNotice();save();settings()}
 }

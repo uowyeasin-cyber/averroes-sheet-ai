@@ -50,22 +50,56 @@ async function readOneFile(f,job){
  table=await readBook(await f.arrayBuffer())
  text=table.map(r=>r.join('\t')).join('\n')
  }else{
- const doc=photoFile(f)?f:await readDocument(f,true)
- if(doc instanceof Blob){
+ const readScan=async(doc,page)=>{
+ if(job.cancelled)throw Error('Cancelled')
+ if(page)info('Reading scanned page '+page+' · '+f.name)
  const bitmap=await createImageBitmap(doc,{imageOrientation:'from-image'})
  if(job.cancelled){bitmap.close();throw Error('Cancelled')}
- const s={silent:true,bitmap,rotation:0,enhance:true,mode:state.photoLang||(state.lang==='en-US'?'eng':'ben+eng'),text:''}
+ const s={silent:true,bitmap,rotation:0,enhance:true,mode:state.photoLang||'eng',text:''}
  scanSession=s
- try{await recognize(s);text=s.text;score=s.score??0}
+ try{await recognize(s);score=Math.min(score,s.score??0);return s.text}
  finally{if(scanSession===s)scanSession=null;bitmap.close()}
- }else text=doc
+ }
+ text=photoFile(f)?await readScan(f):await readDocument(f,true,readScan)
  if(/\.(csv|tsv)$/i.test(f.name))table=verifiedTable(text)
  }
  text=text?.trim()
  if(!text||text.includes('\0')||text.includes('\ufffd\ufffd'))throw Error('No readable text')
- const item=receiptRead(text,score,f.name)
+ const item=receiptRead(text.replace(/^\[Page \d+\]\n/gm,''),score,f.name)
+ item.text=text
+ if(!table&&/\.pdf$/i.test(f.name)){
+ const lines=text.split('\n').filter(x=>x.trim()&&!/^\[Page \d+\]$/.test(x))
+ const cells=lines.map(x=>x.split('\t').map(v=>v.trim()))
+ if(cells.length>=2&&cells[0].length>1&&cells.every(r=>r.length===cells[0].length)&&cells[0].every(Boolean)&&new Set(cells[0]).size===cells[0].length)table=cells
+ else if(!item.total&&!/invoice|receipt|subtotal/i.test(text)){
+ item.kind=/agreement|contract|terms and conditions/i.test(text)?'Agreement':/statement of account|bank statement/i.test(text)?'Statement':'Document'
+ }
+ }
  if(table)item.kind='Spreadsheet'
- return {...item,original:photoFile(f)?f:null,table,summary:keyLines(text),weak:score<72}
+ return {...item,original:photoFile(f)?f:null,table,summary:documentFacts(item),weak:score<72}
+}
+function pdfRecords(item){
+ if(!/\.pdf$/i.test(item.file)||item.table)return [item]
+ const pages=item.text.split(/(?=^\[Page \d+\]\n)/m)
+ if(pages.length<2)return [item]
+ const ids=pages.map(t=>t.match(/\b(?:invoice|receipt)\s*(?:#|number|no\.?|id|:)\s*:?\s*([\w-]+)/i)?.[1])
+ if(!ids.every(Boolean)||new Set(ids).size!==pages.length)return [item]
+ const parts=pages.map((text,i)=>{
+ const r=receiptRead(text.replace(/^\[Page \d+\]\n/,''),item.weak?60:100,item.file+' · p'+(i+1)+' · '+ids[i])
+ r.text=text;r.summary=documentFacts(r);r.weak=item.weak
+ return r
+ })
+ return parts.every(r=>r.total)?parts:[item]
+}
+function documentFacts(item){
+ const lines=item.text.split('\n').map(x=>x.trim()).filter(x=>x&&!/^\[Page \d+\]$/.test(x))
+ const fields=[lines[0]]
+ if(/Invoice|Receipt/.test(item.kind))fields.push(item.company,item.date,item.total?'Total '+item.total:'')
+ for(const pattern of [/(?:subject|purpose|description|hereby|agreement between|services provided|scope)/i,/(?:invoice|order|reference|account)\s*(?:#|no\.?|id|:)/i,/due|deadline|effective|expires|valid until|payment terms/i,/amount|total|balance|\$\d/i,/required|must |shall |please |action|signature/i]){
+ const match=lines.find(x=>pattern.test(x)&&!fields.includes(x))
+ if(match)fields.push(match)
+ }
+ return [...new Set(fields.filter(Boolean))].length<2?keyLines(item.text):[...new Set(fields.filter(Boolean))].map(x=>x.slice(0,225)).join('\n')
 }
 function overview(items,bn){
  const title=bn?'যা পড়েছি':'Here’s what I found'
@@ -79,7 +113,8 @@ function documentAction(s){
  if(!items)return false
  const convert=(tableRequest(s)||/^(?:excel|এক্সেল)$/i.test(s)&&items.some(x=>x.total||x.table))&&!/columns?|কলাম|^how |কীভাবে|কিভাবে/i.test(s)
  const bn=isBn()
- if(/^(?:summary|summari[sz]e(?: this)?|key points|সারাংশ|মূল তথ্য|কি আছে|কী আছে)[?।]?$/i.test(s)){
+ if(/^(?:what is this(?: document| pdf)?(?: about)?|explain this(?: pdf| document)?|summarize this pdf|এটা কি|এটা কী|এখানে কি আছে|এখানে কী আছে|বুঝিয়ে দাও|summary|summari[sz]e(?: this)?|key points|সারাংশ|মূল তথ্য|কি আছে|কী আছে)[?।]?$/i.test(s)){
+ if(aiMode()){planWithAI(s,'answer',src);return true}
  answerChat(s,overview(items,bn));fileSuggestions(src);return true
  }
  if(items.length===1&&items[0].table){
@@ -128,10 +163,10 @@ async function submitFiles(s){
  let timeout
  const unit={cancelled:false};const item=await Promise.race([readOneFile(f,unit),new Promise((_,reject)=>{
  job.stop=()=>{unit.cancelled=true;reject(Error('Cancelled'))}
- timeout=setTimeout(()=>{unit.cancelled=true;if(scanSession?.silent){scanSession=null;releaseReader()}reject(Error('File timed out'))},75000)
+ timeout=setTimeout(()=>{unit.cancelled=true;if(scanSession?.silent){scanSession=null;releaseReader()}reject(Error('File timed out'))},/\.pdf$/i.test(f.name)?300000:75000)
  })]).finally(()=>{clearTimeout(timeout);job.stop=null})
  if(size+item.text.length>490000)throw Error('Split this selection')
- size+=item.text.length;items.push(item)
+ size+=item.text.length;items.push(...pdfRecords(item))
  }catch(e){failed.push(f.name+' — '+e.message)}
  }
  if(job.cancelled||chat()!==c)return
@@ -280,7 +315,7 @@ async function startEntries(s){
  busy=true
  try{
  let dest=local,source=items
- if(active||(!local&&paneReady)){
+ if(active||paneReady){
  if(!paneReady)throw Error('Open the Excel add-in to use the active worksheet.')
  dest=await entryTarget()
  }else if(!dest&&files.length===1&&items.length>1){

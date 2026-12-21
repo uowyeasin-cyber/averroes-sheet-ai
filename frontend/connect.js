@@ -1,5 +1,5 @@
 let paneReady=false,installApp
-if(window.Office)Office.onReady(x=>{if(x.host===Office.HostType.Excel){paneReady=true;info('Excel connected · Select cells and choose Excel → Read selection.')}})
+if(window.Office)Office.onReady(x=>{if(x.host===Office.HostType.Excel){paneReady=true;info('Excel connected · Try “insert row 5”, “delete rows 3:4” or “set B2 to 25”. Review before applying.')}})
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installApp=e})
 function excelIntent(s){
  const t=s.trim().replace(/[.!?।]+$/,'')
@@ -44,7 +44,7 @@ async function excelAction(a){
  if(!paneReady)return excelMenu()
  if(a==='write'&&(chat().pending||!book()))return info('Apply a workbook preview before writing to Excel.')
  const audit=a==='write'&&typeof addReceiptAudit==='function'&&book().data[0].join('|')==='Date|Company|Expenses|Currency|Receipt|Review'
- if(a==='write'&&!confirm((audit?'Create data and audit worksheets from ':'Create a new worksheet from ')+book().name+' in this workbook? Local undo cannot remove the new sheet.'))return
+ if(a==='write'&&!await paneConfirm((audit?'Create data and audit worksheets from ':'Create a new worksheet from ')+book().name+' in this workbook? Local undo cannot remove the new sheet.'))return
  busy=true
  try{await Excel.run(async ctx=>{
  if(a==='read'){
@@ -136,7 +136,7 @@ async function editLive(s,q,undo){
  const value=undo?prior.raw:outputValues([[q.value]])[0][0]
  if(typeof value==='string'&&value!==q.value&&!undo)throw Error('Use plain text or a number.')
  const note=old.name+'!'+cell+' · '+JSON.stringify(old.raw)+' → '+JSON.stringify(value)
- if(!confirm(note+'\n'+(isBn()?'এক্সেলে পরিবর্তন করবেন?':'Apply to the active Excel sheet?')))return
+ if((old.raw!==''||undo)&&!await paneConfirm(note+'\n'+(isBn()?'এক্সেলে পরিবর্তন করবেন?':'Apply to the active Excel sheet?')))return
  await liveRange(cell,old,value)
  if(undo)liveEdits.delete(c);else liveEdits.set(c,{cell,id:old.id,raw:old.raw,value})
  answerChat(s,note+(undo?'':'\nUndo with “Undo Excel”.'))
@@ -265,7 +265,7 @@ async function rangeCommand(s,order){
  const populated=dest.values.flat().filter(v=>v!==''&&v!=null).length
  prompt=(source?'Copy values from '+p.from:'Fill with '+JSON.stringify(p.value.slice(0,100)))+' → '+label+'\n'+p.dest.w*p.dest.h+' cells · '+populated+' occupied.'
  }
- if(!confirm(prompt+'\nThis updates Excel directly. Local Undo does not apply.'))return
+ if(!await paneConfirm(prompt+'\nThis updates Excel directly. Local Undo does not apply.'))return
  const current=ctx.workbook.worksheets.getActiveWorksheet();current.load('id,name')
  if(!p.index){dest.load('formulas,values');source?.load('formulas,values')}
  await ctx.sync()
@@ -278,4 +278,219 @@ async function rangeCommand(s,order){
  })
  if(infoText)answerChat(s,infoText)
  }catch(e){info(e.message)}finally{busy=false}
+}
+
+// Office task panes may block native confirm(). Keep the review in the pane.
+function paneConfirm(message,action='Apply to Excel'){
+ if(!paneReady||!window.Office)return confirm(message)
+ return new Promise(resolve=>{
+ const d=document.createElement('dialog')
+ d.style.cssText='width:min(92%,440px);padding:18px;border:1px solid #777;border-radius:16px;background:#202524;color:white'
+ const p=document.createElement('p')
+ p.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;overflow:auto'
+ p.textContent=message
+ d.append(p)
+ for(const [label,v] of [['Cancel','no'],[action,'yes']]){
+ const btn=document.createElement('button')
+ btn.textContent=label
+ btn.style.cssText='padding:10px;margin:4px;border-radius:10px;background:'+(v==='yes'?'#94ead1':'#ddd')+';color:#111'
+ btn.onclick=()=>d.close(v);d.append(btn)
+ }
+ d.onclose=()=>{d.remove();resolve(d.returnValue==='yes')}
+ document.body.append(d);d.showModal()
+ })
+}
+function rowRequest(raw){
+ if(/[\n\r?]/.test(raw))return
+ const t=raw.trim().replace(/^(?:active (?:excel|sheet)|খোলা শিট)\s*[:：]\s*/i,'').replace(/^(?:please |দয়া করে |দয়া করে )/i,'')
+ const after=digits(t).match(/^(?:insert|add) (?:a )?(?:new )?row after (?:row )?(\d+)$/i)||digits(t).match(/^(\d+) *(?:নম্বর |নাম্বার )?(?:রো|সারি) *(?:এর )?পরে? *(?:একটা |একটি )?(?:নতুন )?(?:রো|সারি) *(?:অ্যাড|যোগ|ইনসার্ট) (?:করো|করে দাও)$/)
+ if(after&&+after[1]>0)return {op:'insert',first:+after[1]+1,last:+after[1]+1}
+ const extra=t.match(/^(?:append|add row) (?!at |before |after )([^:]+[,|].+)$/i)
+ if(extra)return {op:'append',values:parse(extra[1])[0]}
+ const append=t.match(/^(?:append(?: row)?|add (?:a )?row|রো যোগ করো|সারি যোগ করো)\s*:\s*(.+)$/i)
+ if(append)return {op:'append',values:append[1].split(append[1].includes('|')?'|':',').map(x=>x.trim())}
+ const s=digits(t).toLowerCase().replace(/\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b/g,w=>String('zero one two three four five six seven eight nine ten'.split(' ').indexOf(w)))
+ .replace(/^(?:একটা |একটি )?(?:নতুন )?(?:রো|সারি) (?:যোগ|অ্যাড|ইনসার্ট) (?:করো|করে দাও)$/,'insert selected row')
+ .replace(/(রো|সারি) *(?:এর |এরপর |এর আগে |এর পরে )?আগে (?:একটা |একটি )?(?:নতুন )?(?:রো|সারি) /,'$1 ')
+ .replace(/^delete row number /,'delete row ').replace(/[।.!]+$/,'').trim()
+ .replace(/^(?:এই |the )/,'').replace(/(?:এই |এইটা )?সিলেক্ট করা|নির্বাচিত/g,'selected')
+ .replace(/সারি|রো/g,'row').replace(/ডিলিট|মুছে|বাদ দাও|রিমুভ/g,'delete').replace(/অ্যাড|যোগ|ইনসার্ট/g,'insert')
+ .replace(/(?:\s*)(?:করে দাও|দাও|করো|করুন|kore dao|koro)$/,'').trim()
+ .replace(/(\d+) *(?:নম্বর|নাম্বার|নং|number|no\.?) */,'$1 ').replace(/(row|\d+) *(?:টা|টি|গুলো)/,'$1')
+ .replace(/rows?\s*(?:number|নম্বর|নাম্বার|নং)\s*/,'row ')
+ .replace(/(\d+)\s*(?:থেকে|to|through|-)\s*(\d+)/,'$1:$2')
+ .replace(/^(?:add|insert) (?:a |one )?(?:new )?row (?:at |before )?/,'insert row ')
+ .replace(/^(?:add|insert) (?:a |one )?(?:new )?row$/,'insert selected row')
+ .replace(/^remove /,'delete ').replace(/^delete the /,'delete ')
+ let m=s.match(/^(delete|insert|add) rows? *(\d+(?::\d+)?)$/)||s.match(/^(delete|insert|add) (selected) rows?$/)
+ if(!m){
+ const rev=s.match(/^rows? *(\d+(?::\d+)?) *(delete|insert|add)$/)||s.match(/^(\d+(?::\d+)?|selected) *rows? *(delete|insert|add)$/)
+ if(rev)m=['',rev[2],rev[1]]
+ }
+ if(!m)return
+ const [first,last=first]=m[2].split(':').map(Number)
+ return {op:m[1]==='delete'?'delete':'insert',selected:m[2]==='selected',first,last}
+}
+async function executeRows(s,o){
+ const c=chat()
+ busy=true
+ try{
+ if(!paneReady)throw Error('Open Sheet AI inside Excel to change live rows.')
+ const result=await Excel.run(async ctx=>{
+ const ws=ctx.workbook.worksheets.getActiveWorksheet()
+ const selection=o.selected?ctx.workbook.getSelectedRange():null
+ async function checkSheet(){
+ const active=ctx.workbook.worksheets.getActiveWorksheet(),used=active.getUsedRange(true)
+ active.load('id,name');used.load('rowIndex,columnIndex,rowCount,columnCount')
+ selection?.load('rowIndex,rowCount')
+ await ctx.sync()
+ return {id:active.id,name:active.name,x:used.columnIndex,y:used.rowIndex,w:used.columnCount,h:used.rowCount}
+ }
+ const a=await checkSheet()
+ let first=o.selected?selection.rowIndex+1:o.first,last=o.selected?first+selection.rowCount-1:o.last
+ const append=o.op==='append',del=o.op==='delete'
+ if(append){
+ if(o.values.length>60||o.values.some(v=>v.length>5000)||!o.values.some(Boolean))throw Error('Use 1–60 values.')
+ const anchor=ws.getRange('A1');anchor.load('formulas');await ctx.sync()
+ const empty=!a.x&&!a.y&&a.h===1&&a.w===1&&anchor.formulas[0][0]===''
+ if(!empty&&o.values.length!==a.w)throw Error('Expected '+a.w+' fields. Separate values with | and leave missing fields blank.')
+ first=last=empty?1:a.y+a.h+1
+ }
+ const count=last-first+1
+ if(!Number.isInteger(first)||first<1||count<1||count>100||last>1048576)throw Error('Choose 1–100 consecutive worksheet rows.')
+ if(del&&(first<=a.y||last>a.y+a.h))throw Error('Choose rows within the used worksheet.')
+ const address=first+':'+last
+ const preview=ws.getRangeByIndexes(first-1,a.x,count,append?o.values.length:a.w)
+ if(count*a.w>30000)throw Error('Select fewer rows to review.')
+ async function read(){
+ preview.load('values,formulas');await ctx.sync()
+ return JSON.stringify([preview.values,preview.formulas])
+ }
+ const before=await read()
+ const label=a.name+'!'+address
+ const summary=append?'Append '+o.values.join(' | '):del?'Delete entire rows across ALL columns, including hidden cells. Local Undo does not apply.\n'+preview.values.slice(0,4).map((r,i)=>(first+i)+' · '+r.slice(0,6).join(' | ').slice(0,155)).join('\n'):'Insert '+count+' blank row(s) before row '+first+'.'
+ if((del||append||o.selected)&&!await paneConfirm(label+'\n'+summary,del?'Delete '+count+' row(s)':'Apply to Excel'))return
+ if(c!==chat()||JSON.stringify(await checkSheet())!==JSON.stringify(a)||await read()!==before)throw Error('Worksheet changed. Review again.')
+ if(append){
+ if(preview.formulas[0].some(v=>v!==''&&v!=null))throw Error('Destination occupied.')
+ preview.values=outputValues([o.values])
+ }else if(del)ws.getRange(address).delete('Up')
+ else ws.getRange(address).insert('Down')
+ await ctx.sync()
+ return (append?'Appended to ':del?'Deleted ':'Inserted ')+label
+ })
+ if(result)answerChat(s,result)
+ }catch(e){info('Excel · '+e.message)}finally{busy=false}
+}
+
+function excelDestination(raw){
+ const s=raw.trim().replace(/^(?:please |দয়া করে |দয়া করে )/i,'').replace(/[।!]$/,'')
+ if(/[?\r\n]/.test(s))return
+ const n=digits(s)
+ if(/^(?:create|make|add|new) (?:a )?(?:new )?blank (?:excel )?(?:sheet|worksheet|tab)$/i.test(s))return {newTab:true,blank:true}
+ if(/^(?:create|make|new) (?:an? )?(?:excel )?(?:worksheet|sheet|spreadsheet) with columns?\b/i.test(s))return {newTab:true,template:s.replace(/^.*?with columns?/i,'Create Data with columns')}
+ let m=n.match(/^(?:edit|update|replace|set|change) row (\d+)\s*(?::|to |with |=)\s*(.+)$/i)||n.match(/^(?:রো|সারি) *(\d+) *(?:এডিট|বদলাও|পরিবর্তন করো)?\s*:\s*(.+)$/i)
+ if(m)return {row:+m[1],data:[s.slice(s.length-m[2].length).split(m[2].includes('|')?'|':',').map(v=>v.trim())]}
+ m=n.match(/^(?:write|insert|put|paste|enter|add)(?: (?:the |this |these )?(?:data|table|files?|receipts?|pdf|photos?|rows?))? (?:starting |start )?(?:at|from|into) (?:cell )?([a-z]{1,3}\d+)$/i)||n.match(/^(?:.*? )?([a-z]{1,3}\d+) *(?:সেল )?(?:থেকে|তে|এ) *(?:ডেটা |ডাটা |এগুলো |সব |শুরু করে )*(?:বসাও|লিখে দাও|এন্ট্রি করো|যোগ করো|শুরু করো|দাও)$/i)
+ if(m&&!/না |করবে না|করো না|^(?:never|don't|do not|how)\b/i.test(n))return {at:m[1].toUpperCase()}
+ m=n.match(/^(?:append|write|insert|add|enter)(?: (?:the |these )?(?:data|table|files?|pdf|receipts?|photos?|rows?))? (?:after row|from row|at row) (\d+)$/i)||n.match(/^(\d+) *(?:নম্বর |নাম্বার )?(?:রো|সারি) *(?:এর |এরপর |এর পর |থেকে |পর থেকে )*(?:বসাও|লিখে দাও|এন্ট্রি করো|যোগ করো|শুরু করো)$/)
+ if(m)return {row:+m[1]+(/after row|এরপর|পর /i.test(n)?1:0)}
+ if(/^(?:append|add (?:these |the )?(?:rows|data|receipts|files)|append (?:this |the |these )?(?:data|rows|files|receipts)(?: to (?:the )?(?:active )?sheet)?|এগুলোর পর থেকে করো|শেষে যোগ করো|শেষে বসাও|শেষ রো থেকে যোগ করো)$/i.test(n))return {end:true}
+ if(/^(?:write|insert|paste) (?:here|at selection)$/i.test(s))return {selection:true}
+ if(/^(?:create|make|new)\b.*\bcolumns?\b/i.test(s)||/নামে.*কলাম/.test(s))return {newTab:true,template:s}
+ m=s.match(/^(?:create|make|add|new) (?:an? )?(?:new )?(?:excel )?(?:sheet|worksheet|spreadsheet|workbook|tab)(?: (?:named |called )?([^:]+))?$/i)
+ if(m&&(!m[1]||!/\b(?:from|using|with|for|and|into|at)\b/i.test(m[1])))return {newTab:true,name:m[1]}
+ if(/^(?:excel|এক্সেল|(?:make|create) (?:an? )?excel|(?:একটা |নতুন |আমাকে |একটি |এই |ফাইল |থেকে |ডেটা |ডাটা |দিয়ে |দিয়ে |সব |গুলো |এগুলো |এগুলোকে |রিসিট |রিসিটগুলো |ছবি |ছবিগুলো |পিডিএফ )*(?:এক্সেল ?(?:শিট|শীট|ফাইল)?|শিট|শীট) *(?:তৈরি করে দাও|বানাও|বানিয়ে দাও|বানিয়ে দাও|তৈরি করো|করে দাও|তৈরি করুন)|excel (?:sheet )?(?:banaw|banao|kore dao))$/i.test(s))return {newTab:true}
+ if(/^(?:convert|turn|make|create) (?:this |the |these |a |an )?(?:files?|data|photos?|receipts?|pdf|table|it|excel sheet|spreadsheet) (?:from|into|to|using) (?:an? |the |these |this )?(?:excel|spreadsheet|excel sheet|files?|photos?|receipts?|pdf|data)$/i.test(s))return {newTab:true}
+}
+function liveSource(){
+ const src=chatSources.get(chat()),items=src?.items
+ if(chat().pending)return chat().pending.b
+ if(!src||src.current===false)return book()
+ if(!items?.length)return {name:'Data',data:verifiedTable(src.text)}
+ if(items.every(x=>x.table)){
+ const headers=items[0].table[0]
+ if(items.some(x=>JSON.stringify(x.table[0])!==JSON.stringify(headers)))throw Error('The files have different headers. Import separately.')
+ return {name:'Data',data:[headers,...items.flatMap(x=>x.table.slice(1))]}
+ }
+ if(src.receipts&&!items.some(x=>x.foreign))return receiptSheet(items)
+ const records=entryRows(items)
+ const fields=[...new Set(records.flatMap(r=>[...r.keys()]))].filter(k=>records.some(r=>r.get(k)))
+ return {name:'Document register',data:[fields,...records.map(r=>fields.map(k=>r.get(k)||''))]}
+}
+async function writeLive(s,o){
+ const c=chat()
+ if(!paneReady)return info('Open the Excel add-in to write to a live worksheet.')
+ busy=true
+ try{
+ const b=o.data?{data:o.data}:o.template?run(o.template,null):o.blank?null:o.display?c.pending?.b||book():liveSource()
+ if(!b&&!o.newTab)throw Error('Attach files or prepare a table first.')
+ const values=b?outputValues(b.data):[]
+ const h=values.length,w=values[0]?.length||0
+ if(h>2001||w>60||b&&(!w||!h))throw Error('Use up to 2,001 rows and 60 columns.')
+ const message=await Excel.run(async ctx=>{
+ const sheets=ctx.workbook.worksheets
+ if(o.newTab){
+ const name=o.name?.trim()||b?.name
+ if(name&&(/[\\/?*:[\]]/.test(name)||name.length>31||/^'|'$/.test(name)))throw Error('Use a sheet name up to 31 characters without / \\ ? * [ ] :')
+ sheets.load('items/name');await ctx.sync()
+ let title=name||'Sheet AI',i=2
+ const taken=new Set(sheets.items.map(sh=>sh.name.toLowerCase()))
+ while(taken.has(title.toLowerCase())){const suffix=' '+i++;title=(name||'Sheet AI').slice(0,31-suffix.length)+suffix}
+ const audit=values[0]?.join('|')==='Date|Company|Expenses|Currency|Receipt|Review'
+ let summary
+ if(audit){
+ const wb=new ExcelJS.Workbook()
+ addReceiptAudit(wb,b)
+ summary=outputValues(wb.worksheets[0].getSheetValues().slice(1).map(r=>Array.from({length:3},(_,i)=>String(r[i+1]??''))))
+ }
+ if(c!==chat())return
+ const sh=sheets.add(title)
+ if(h)sh.getRangeByIndexes(0,0,h,w).values=values
+ if(summary)sheets.add().getRangeByIndexes(0,0,summary.length,3).values=summary
+ sh.activate();await ctx.sync()
+ return 'Created “'+title+'” in Excel · '+h+' rows'+(summary?' + audit · Check the Review column.':'')
+ }
+ const sh=sheets.getActiveWorksheet(),used=sh.getUsedRange(true),sel=o.selection?ctx.workbook.getSelectedRange():null
+ sh.load('id,name');used.load('rowIndex,columnIndex,rowCount,columnCount');sel?.load('rowIndex,columnIndex')
+ await ctx.sync()
+ const box=o.at?orderBox(o.at):null
+ let x=box?.x??sel?.columnIndex??used.columnIndex,y=box?.y??sel?.rowIndex??(o.end?used.rowIndex+used.rowCount:o.row-1)
+ let data=values
+ if(o.end||o.row!==undefined&&!o.data){
+ if(w!==used.columnCount)throw Error('Column count differs. Specify a cell such as “write at A5” to place the entire table.')
+ const header=sh.getRangeByIndexes(used.rowIndex,x,1,w)
+ header.load('text');await ctx.sync()
+ const names=r=>r.map(v=>String(v).trim().toLowerCase())
+ const dest=names(header.text[0]),src=names(values[0])
+ if(new Set(src).size!==w||new Set(dest).size!==w||!dest.every(k=>k&&src.includes(k)))throw Error('Column names differ. Use “append to active sheet” with an attachment to map columns, or specify a start cell.')
+ data=values.slice(1).map(r=>dest.map(k=>r[src.indexOf(k)]))
+ }
+ if(!data.length||x+w>16384||!Number.isInteger(y)||y<0||y+data.length>1048576)throw Error('No records or invalid range.')
+ const r=sh.getRangeByIndexes(y,x,data.length,w)
+ async function load(){
+ r.load('values,formulas,address');await ctx.sync()
+ return JSON.stringify([r.values,r.formulas])
+ }
+ const before=await load()
+ if(r.formulas.some((row,j)=>row.some((v,k)=>v!==r.values[j][k])))throw Error('Destination includes formulas. Choose another range.')
+ const occupied=r.values.some(row=>row.some(v=>v!==''&&v!=null))
+ if(occupied||o.data||chatSources.has(c)||o.display){
+ const sample=a=>a.slice(0,3).map(row=>row.join(' | ').slice(0,175)).join('\n')
+ if(!await paneConfirm(r.address+' · '+data.length+' × '+w+(occupied?'\nReplace existing cells:\n'+sample(r.values):'')+'\nNew values:\n'+sample(data),occupied?'Replace in Excel':'Write to Excel'))return
+ }
+ const active=sheets.getActiveWorksheet();active.load('id')
+ if(before!==await load()||active.id!==sh.id||c!==chat())throw Error('Sheet changed. Check the target again.')
+ r.values=data;await ctx.sync()
+ return 'Updated '+r.address+' in Excel.'
+ })
+ if(message){
+ if(c.pending&&!o.template){
+ const old=c.pos;c.pos=c.versions.push(c.pending.b)-1;c.pending=null
+ c.undoStack??=[];if(old>=0)c.undoStack.push(old);c.redoStack=[]
+ if(chatSources.has(c))chatSources.get(c).current=false
+ }
+ answerChat(s,message)
+ }
+ }catch(e){info('Excel · '+e.message)}finally{busy=false}
 }

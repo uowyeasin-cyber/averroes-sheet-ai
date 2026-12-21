@@ -47,7 +47,7 @@ function draw(){
  welcomeScreen(empty)
  $('ideas').innerHTML=empty?button('batch','Receipts → Excel')+button('connect','Excel & apps')+button('attach',icon('file')+'Open file')+button('paste',icon('plus')+'Paste data'):''
  $('thread').innerHTML=c.links.map(i=>button('open','↗ '+esc(state.chats[i].name),i,'pill')).join('')+c.events.slice(-6).map((e,j)=>e.label==='Answer'?'<div class="chatReply">'+esc(e.text)+'</div>':e.label==='Command'?'<div class="bubble">'+esc(e.text)+'</div><div class="meta">'+esc(e.time)+button('reuse','Edit & resend',c.events.indexOf(e))+'</div>':'<p>'+esc(e.label)+' <small>'+esc(e.time)+'</small></p>').join('')+
- (show?'<div class="card"><div class="row"><b>'+esc(show.name)+'.xlsx</b><span class="space"></span><small>'+Math.max(0,show.data.length-1)+' rows · '+(p?'Preview':remember?'Applied':'Session')+'</small></div>'+grid(show,p&&b,pageIndex)+'<div class="actions">'+(p?button('apply','Apply changes','','dark')+button('discard','Cancel'):(paneReady?button('writeExcel','Write new worksheet','','dark'):'')+button('undo','Undo')+button('redo','Redo')+button('copy','Copy table')+button('history','Versions'))+'<small>Click a cell to edit</small></div></div>':'')
+ (show?'<div class="card"><div class="row"><b>'+esc(show.name)+'.xlsx</b><span class="space"></span><small>'+Math.max(0,show.data.length-1)+' rows · '+(p?'Preview':remember?'Applied':'Session')+'</small></div>'+grid(show,p&&b,pageIndex)+'<div class="actions">'+(paneReady?button('liveHere','Write at selection','','dark')+button('liveEnd','Append below'):'')+(p?(paneReady?button('liveNew','Create Excel worksheet'):'')+button('apply',paneReady?'Keep local copy':'Apply changes','','dark')+button('discard','Cancel'):(paneReady?button('writeExcel','Write new worksheet','','dark'):'')+button('undo','Undo')+button('redo','Redo')+button('copy','Copy table')+button('history','Versions'))+'<small>Click a cell to edit</small></div></div>':'')
  $('area').scrollTop=$('area').scrollHeight;save()
 }
 function stage(b,cmd){
@@ -67,6 +67,10 @@ function send(){
  if(!/[\n\t]/.test(s)&&loopingSpeech(s)&&!/^\s*(?:add row|append|create .+ columns?) /i.test(s))return info(isBn()?'একই কথা বারবার এসেছে। লেখাটি ঠিক করে পাঠান।':'Repeated phrase detected. Check the draft before sending.')
  if(queuedFiles.has(c)){detectLanguage(s);return submitFiles(s)}if(!s){if(chatSources.has(c))info('Ask a question about the attachment.');return}detectLanguage(s);scheduleDraftSave();if($('greeting'))showSlide();
  info('')
+ if(paneReady){
+ const dest=excelDestination(s)
+ if(dest)return writeLive(s,dest)
+ }
  if(!c.pending&&s.includes('\n')&&!chatSources.has(c)){
  const lines=s.split('\n'),cmd=lines.at(-1).trim()
  if(/^(?:make a pdf|pdf|export pdf|download pdf|create excel|excel|পিডিএফ বানাও|এক্সেল বানাও)$/i.test(cmd)){
@@ -80,7 +84,23 @@ function send(){
  }catch(e){return info(e.message)}
  }
  }
+ if(!c.pending&&!/[\r\n]/.test(s)){
+ const rows=rowRequest(s)
+ if(rows&&(paneReady||window.Office||rows.op==='delete'))return executeRows(s,rows)
+ if(paneReady){
+ const order=rangeOrder(s)
+ if(order)return rangeCommand(s,{...order,live:true})
+ if(inspectCells(s)?.value!==undefined)return workRequest('Active sheet: '+s)
+ }
+ }
  if(!/[\n\t]/.test(s))s=spokenRequest(s)
+ if(!c.pending&&paneReady){
+ const dest=excelDestination(s)
+ if(dest)return writeLive(s,dest)
+ const order=rangeOrder(s)
+ if(order)return rangeCommand(s,{...order,live:true})
+ if(inspectCells(s)&&(!chatSources.get(c)?.current||inspectCells(s).value!==undefined))return workRequest('Active sheet: '+s)
+ }
  if(!c.pending&&book()&&chatSources.get(c)?.current===false&&inspectCells(s)?.value!==undefined){
  try{return stage(run(s,book()),s)}catch(e){return info(e.message)}
  }
@@ -130,6 +150,10 @@ const demo='Create Sales with columns Date, Item, Qty, Amount\n2026-12-12, Coffe
 function examples(){dialog('Try a command','<small>Select a command, edit it, then send.</small>'+['Copy A2:B5 to D2','Set C2:C5 to 25','Insert row 3','Insert column B','Append to sheet','Append to active sheet','আগের শিটে এন্ট্রি করো','Make a PDF','Find Coffee','What is in C2?','Active sheet: Set C2 to 25','Undo Excel','Total Sales','Sort by Sales highest first','Average Expenses','Open Excel','Create 5 columns and 10 rows from receipts, company West Market, category Supplies, location Boston',demo,'Create Inventory with columns Product, Price, Stock','Sales নামে ফাইল তৈরি করো কলাম নাম, দাম, সংখ্যা','Set D2 to 12.50','Row 2 Amount = 25','B2 এ চা বসাও','Add column Tax','Rename file Daily Sales',state.memory&&state.headers?'Create Report with columns '+state.headers:''].filter(Boolean).map(t=>'<button data-a="example" style="white-space:pre-wrap">'+esc(t)+'</button>').join(''))}
 async function action(a,id='',el){
  let i=Number(id),c=chat(),b=book(),[x,y]=String(id).split(',').map(Number)
+ if(['liveNew','liveHere','liveEnd'].includes(a)){
+ if(busy||aiBusy||rec)return
+ return writeLive(el.textContent,{display:true,newTab:a==='liveNew',selection:a==='liveHere',end:a==='liveEnd'})
+ }
  if(a==='installDevice')return installDevice()
  if(a==='dropFile'&&!busy){
  const files=queuedFiles.get(c);if(!files)return
