@@ -1,5 +1,5 @@
 let paneReady=false,installApp
-if(window.Office)Office.onReady(x=>{if(x.host===Office.HostType.Excel){paneReady=true;info('Excel connected · Try “insert row 5”, “delete rows 3:4” or “set B2 to 25”. Review before applying.')}})
+if(window.Office)Office.onReady(x=>{if(x.host===Office.HostType.Excel){paneReady=true;const badge=document.getElementById('excelStatus');if(badge)badge.hidden=false}})
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installApp=e})
 function excelIntent(s){
  const t=s.trim().replace(/[.!?।]+$/,'')
@@ -635,4 +635,54 @@ async function proposeLive(s){
  }catch(e){info('Excel · '+e.message+' · Nothing changed.')}
  finally{clearTimeout(timer);if(aiBusy===controller){aiBusy=null;$('stopAI').hidden=true}}
  if(perform)return perform()
+}
+
+// Resolve a header against the worksheet at the time of the command.
+function fieldOrder(raw){
+ if(/[\n\r?]/.test(raw))return
+ const s=raw.trim().replace(/[।]$/,'')
+ let m=s.match(/^(?:(?:set|edit|update|change)\s+)?(?:in\s+)?row\s+(\d+)\s*[, ]\s*(?:set |change |update |edit )?(?:column )?(.{1,65}?)\s*(?:=| to | as )\s*(.+)$/i)
+ if(m)return {row:Number(m[1]),key:m[2].trim(),value:m[3].trim()}
+ m=s.match(/^(?:set|edit|update|change)\s+(?:the )?(?:column )?(.{1,65}?)\s+(?:in |on |for )?row\s+(\d+)\s+(?:to |as |=)(.+)$/i)
+ if(m)return {row:Number(m[2]),key:m[1].trim(),value:m[3].trim()}
+ m=s.match(/^(?:রো|সারি|row)?\s*([০-৯\d]+)\s*(?:নম্বর |নাম্বার |নং )?(?:রো|সারি|row)?(?:তে|এর|য়ে|য়ে|র)?\s+(?:কলাম )?(.{1,65}?)\s+(?:কলামে |কলাম |এর মান |মান |টা |কে )?(\S+(?:\s+\S+)*?)\s+(?:করো|করুন|করে দাও|বসাও|লিখে দাও)$/i)
+ if(m&&/(?:^|\s|\d|[০-৯])(?:রো|সারি|row)/i.test(s)&&!/(?:ডিলিট|মুছে|যোগ কর|অ্যাড|ইনসার্ট)/.test(s))return {row:Number(digits(m[1])),key:m[2].trim(),value:digits(m[3].trim())}
+}
+function resolveField(headers,field,origin){
+ const exact=headers.map((x,i)=>({x:String(x).trim().toLowerCase(),i}))
+ const key=field.trim().replace(/^["“]|["”]$/g,'').toLowerCase()
+ let matches=exact.filter(v=>v.x===key)
+ if(!matches.length&&/^[a-z]$/i.test(key))return num(key)
+ if(!matches.length)matches=exact.filter(v=>entryKey(v.x)===entryKey(key))
+ if(matches.length!==1)throw Error('Choose one column by letter. Headers · '+headers.join(' · ').slice(0,350))
+ return origin+matches[0].i
+}
+async function editField(s,q){
+ const c=chat()
+ busy=true
+ try{
+ if(q.row<1||q.row>1048576||!q.value||q.value.length>5000)throw Error('Check the row number and value.')
+ const note=await Excel.run(async ctx=>{
+ const sheets=ctx.workbook.worksheets,ws=sheets.getActiveWorksheet(),used=ws.getUsedRange(true)
+ ws.load('name,id');used.load('rowIndex,columnIndex,columnCount');await ctx.sync()
+ if(q.row<=used.rowIndex+1||used.columnCount>500)throw Error('Use an exact cell address for a heading or a wide sheet.')
+ const header=ws.getRangeByIndexes(used.rowIndex,used.columnIndex,1,used.columnCount)
+ header.load('text');await ctx.sync()
+ const x=resolveField(header.text[0],q.key,used.columnIndex)
+ const cell=ws.getRangeByIndexes(q.row-1,x,1,1)
+ cell.load('values,formulas');await ctx.sync()
+ const snapshot=()=>JSON.stringify([header.text,cell.values,cell.formulas])
+ const before=snapshot(),old=cell.values[0][0],addr=col(x)+q.row
+ if(cell.formulas[0][0]!==old)throw Error('Formula protected · '+addr)
+ const value=outputValues([[q.value]])[0][0]
+ const label=ws.name+'!'+addr+' · '+q.key+'\n'+JSON.stringify(old)+' → '+q.value
+ if(!await paneConfirm(label))return
+ const active=sheets.getActiveWorksheet();active.load('id');header.load('text');cell.load('values,formulas');await ctx.sync()
+ if(c!==chat()||ws.id!==active.id||snapshot()!==before)throw Error('Worksheet changed. Check the row again.')
+ cell.values=[[value]];await ctx.sync()
+ liveEdits.set(c,{cell:addr,id:ws.id,raw:old,value})
+ return label
+ })
+ if(note)answerChat(s,note+'\nUndo Excel')
+ }catch(e){info(e.message)}finally{busy=false}
 }

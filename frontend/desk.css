@@ -133,3 +133,45 @@ dialog:has(#entryPanel){width:min(96vw,1040px);max-height:93dvh}
 #box #msg{max-height:min(26dvh,210px);overflow-y:auto}
 
 #voiceFallback [hidden],#voiceFallback[hidden],#voiceBar[hidden],#voiceBar [hidden],#freeLogin[hidden],#stopAI[hidden]{display:none!important}
+
+/* Keep files and commands together on narrow task panes. */
+body.night{--bg:#1d1e20;--rail:#151618;--hover:#2c2e31;--border:#393b3e;--tone:#8ddcc3}
+#rail{padding:14px 12px;overflow:auto}
+#rail h4{font-weight:500;letter-spacing:.02em;margin-top:24px}
+#rail button,#rail summary{min-height:40px}
+#rail details summary{cursor:pointer;display:flex;align-items:center;gap:10px;list-style:none;padding:8px 11px;border-radius:11px}
+#rail summary::after{content:'›';margin-left:auto;font-size:18px;line-height:1;color:var(--muted)}
+#rail details[open]>summary::after{transform:rotate(90deg)}
+#rail summary:hover{background:var(--hover)}
+#tools[open]>button,#setup[open]>button:not([hidden]),#setup a{display:flex;width:100%;font-size:13px}
+#tools button[hidden],#setup button[hidden]{display:none!important}
+#tools[open],#setup[open]{background:var(--bg);border-radius:14px;padding:3px}
+#recent{min-height:70px}
+#excelStatus:not([hidden]){display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--tone);white-space:nowrap}
+#excelStatus::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+#composer,article{width:min(100%,800px)}
+#composer{padding:12px 18px 16px}
+#hello{min-height:auto;margin:0 0 26px;text-align:center}
+#hello h1{font-size:clamp(24px,3vw,33px);line-height:1.24;font-weight:550;letter-spacing:-.035em}
+#hello p{font-size:15px;color:var(--muted);margin:9px 0 0}
+#hello:empty,#ideas:empty,#note{display:none}
+#box{padding:14px 12px 10px;border-radius:26px}
+.night #box{background:#292b2f;border:1px solid #414348;box-shadow:0 10px 40px #0002}
+.night #box:focus-within{border-color:#646a70}
+#box #msg,#box #ghost{font-size:16px;line-height:1.55;min-height:42px;max-height:170px}
+#box .row button{min-width:40px;min-height:40px;justify-content:center}
+#box .row #lang{width:auto;max-width:82px;font-size:13px;padding:5px;background:transparent;color:var(--muted);border:0}
+#box #voiceNotice{font-size:11px;line-height:1.4}
+#queuedFiles{max-height:120px;overflow:auto}
+#box .fileChip{background:var(--hover);border:1px solid var(--border);border-radius:12px;overflow-wrap:anywhere;max-width:100%}
+#thread .chatReply{font-size:15px;line-height:1.68;overflow-wrap:anywhere}
+#thread .bubble{padding:10px 16px;max-width:85%;overflow-wrap:anywhere}
+#area{scrollbar-width:thin}
+#box #mic.on{background:#ba3748;color:white}
+@media(max-width:500px){#composer{padding:8px}header{padding:6px;gap:1px;min-height:48px}#title{max-width:33vw}#box{border-radius:21px;padding:11px 8px 8px}#hello p{font-size:13px}#hello{margin-bottom:18px}#excelStatus:not([hidden]){font-size:11px}#composer:not(.empty){max-height:65dvh;overflow:auto}body.empty #composer{max-height:calc(100dvh - 52px)}#thread .chatReply{font-size:14px}}
+#note.warning{display:block;color:var(--tone)}
+#rail #tools {flex-shrink:0}
+#tools summary i svg{width:19px}
+#tools #setup:not([open])>*:not(summary){display:none!important}
+#tools:not([open])>*:not(summary){display:none!important}
+@media(max-width:380px){#excelStatus:not([hidden]){font-size:0;gap:0}#box .row{gap:2px}}

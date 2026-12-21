@@ -1,11 +1,11 @@
-const $=id=>document.getElementById(id),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll('"','&quot;')
 const icons={chart:'M10 3A9 9 0 1 0 21 14H10ZM14 2V10H22A9 9 0 0 0 14 2Z',shield:'M12 2L21 6V12Q20 19 12 22Q4 19 3 12V6ZM8 12L11 15L16 9',menu:'M3 4H21V20H3ZM9 4V20',logo:'M3 4H21V20H3ZM3 10H21M9 10V20M15 10V20',new:'M12 4H4V20H20V12M10 14L11 10L19 2L22 5L14 13Z',plus:'M12 4V20M4 12H20',mic:'M9 5A3 3 0 0 1 15 5V11A3 3 0 0 1 9 11ZM5 10A7 7 0 0 0 19 10M12 17V22M9 22H15',clock:'M3 10A9 9 0 1 1 4 17M3 4V10H9M12 7V12L16 14',gear:'M3 6H10M15 6H21M3 18H6M11 18H21M10 3H15V9H10ZM6 15H11V21H6Z',down:'M12 3V16M6 10L12 16L18 10M4 16V21H20V16',up:'M12 20V4M5 11L12 4L19 11',file:'M5 2H15L20 7V22H5ZM14 2V8H20M9 13H16M9 17H14'}
 const icon=k=>'<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="'+icons[k]+'"/></svg>'
 document.querySelectorAll('[data-i]').forEach(e=>{e.innerHTML=icon(e.dataset.i);if(e.title)e.setAttribute('aria-label',e.title)})
 const identity=document.querySelector?.('meta[name="sheet-user"]')
 let key='sheetDesk3' ,email='',state,rec,busy=false
 const fresh=()=>({name:'New chat',events:[],versions:[],pos:-1,text:'',links:[]}),chat=()=>state.chats[state.id],book=()=>chat().versions[chat().pos],now=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})
-function load(){disconnectSpeech();resetAI();let data,corrupt=false;try{data=JSON.parse((deviceDB?deviceRecord:null)||readSafe(key)||'null');if(data&&(!Array.isArray(data.chats)||!data.chats[data.id]||!data.chats.every(c=>['events','versions','links'].every(k=>Array.isArray(c[k])))))throw Error()}catch{corrupt=true;data=null;info('Saved data could not be read. Open a backup before saving.')}state=data?.chats?.[data.id]?data:{chats:[fresh()],id:0,name:'',theme:true,lang:window.SpeechRecognition||window.webkitSpeechRecognition?'en-US':mixedAvailable()&&typeof MediaRecorder!=='undefined'?'auto':'en-US',memory:true,quotes:true};if(!state.appearance){state.theme=true;state.appearance=2}remember=!deviceUnavailable&&!corrupt&&(readSafe(key+'.access')==='yes'||(!readSafe(key+'.access')&&(!!deviceDB||!!readSafe(key))));$('lang').value=state.lang;draw()}
+function load(){disconnectSpeech();resetAI();let data,corrupt=false;try{data=JSON.parse((deviceDB?deviceRecord:null)||readSafe(key)||'null');if(data&&(!Array.isArray(data.chats)||!data.chats[data.id]||!data.chats.every(c=>['events','versions','links'].every(k=>Array.isArray(c[k])))))throw Error()}catch{corrupt=true;data=null;info('Saved data could not be read. Open a backup before saving.')}state=data?.chats?.[data.id]?data:{chats:[fresh()],id:0,name:'',theme:true,lang:window.SpeechRecognition||window.webkitSpeechRecognition?'en-US':mixedAvailable()&&typeof MediaRecorder!=='undefined'?'auto':'en-US',memory:true,quotes:true};if(!state.simpleHome){state.simpleHome=true;state.quotes=false}if(!state.appearance){state.theme=true;state.appearance=2}remember=!deviceUnavailable&&!corrupt&&(readSafe(key+'.access')==='yes'||(!readSafe(key+'.access')&&(!!deviceDB||!!readSafe(key))));$('lang').value=state.lang;draw()}
 let saveTimer
 function scheduleDraftSave(){
  clearTimeout(saveTimer)
@@ -43,10 +43,10 @@ function draw(){
  document.body.classList.toggle('night',state.theme);document.body.classList.toggle('empty',empty)
  $('profile').innerHTML='<b>'+esc((state.name||email||'G')[0].toUpperCase())+'</b><div>'+esc(state.name||'My profile')+'<small>Free · '+(identity?'My account':email?'Chrome profile':'Local')+'</small></div>'
  $('title').textContent=c.name;$('recent').innerHTML=state.chats.map((v,i)=>button('open',esc(v.name),i,state.id===i?'selected':'')).reverse().join('')
- updateVoiceNotice();$('msg').value=c.text;window.refreshHint?.();$('export').hidden=!b;$('export').style.display=b?'':'none';$('export').disabled=!!p
+ updateVoiceNotice();$('msg').value=c.text;fitDraft();window.refreshHint?.();$('export').hidden=!b;$('export').style.display=b?'':'none';$('export').disabled=!!p
  welcomeScreen(empty)
- $('ideas').innerHTML=empty?button('batch','Receipts → Excel')+button('connect','Excel & apps')+button('attach',icon('file')+'Open file')+button('paste',icon('plus')+'Paste data'):''
- $('thread').innerHTML=c.links.map(i=>button('open','↗ '+esc(state.chats[i].name),i,'pill')).join('')+c.events.slice(-6).map((e,j)=>e.label==='Answer'?'<div class="chatReply">'+esc(e.text)+'</div>':e.label==='Command'?'<div class="bubble">'+esc(e.text)+'</div><div class="meta">'+esc(e.time)+button('reuse','Edit & resend',c.events.indexOf(e))+'</div>':'<p>'+esc(e.label)+' <small>'+esc(e.time)+'</small></p>').join('')+
+ $('ideas').replaceChildren?.()
+ $('thread').innerHTML=c.links.map(i=>button('open','↗ '+esc(state.chats[i].name),i,'pill')).join('')+c.events.slice(-60).map((e,j)=>e.label==='Answer'?'<div class="chatReply">'+esc(e.text)+'</div>':e.label==='Command'?'<div class="bubble">'+esc(e.text)+'</div><div class="meta">'+esc(e.time)+button('reuse','Edit & resend',c.events.indexOf(e))+'</div>':'<p>'+esc(e.label)+' <small>'+esc(e.time)+'</small></p>').join('')+
  (show?'<div class="card"><div class="row"><b>'+esc(show.name)+'.xlsx</b><span class="space"></span><small>'+Math.max(0,show.data.length-1)+' rows · '+(p?'Preview':remember?'Applied':'Session')+'</small></div>'+grid(show,p&&b,pageIndex)+'<div class="actions">'+(paneReady?button('liveHere','Write at selection','','dark')+button('liveEnd','Append below'):'')+(p?(paneReady?button('liveNew','Create Excel worksheet'):'')+button('apply',paneReady?'Keep local copy':'Apply changes','','dark')+button('discard','Cancel'):(paneReady?button('writeExcel','Write new worksheet','','dark'):'')+button('undo','Undo')+button('redo','Redo')+button('copy','Copy table')+button('history','Versions'))+'<small>Click a cell to edit</small></div></div>':'')
  $('area').scrollTop=$('area').scrollHeight;save()
 }
@@ -61,6 +61,11 @@ function stage(b,cmd){
  if(!c.versions.length&&c.name==='New chat')c.name=b.name.slice(0,48)
  log('Command',cmd);c.text='';c.pending={b:check(b),cmd};info('');draw()
 }
+function fitDraft(){
+ const box=$('msg')
+ if(!box?.style||!box.scrollHeight)return
+ box.style.height='auto';box.style.height=Math.min(170,box.scrollHeight)+'px'
+}
 function send(){
  if(rec||busy||aiBusy)return
  let c=chat(),s=$('msg').value.trim()
@@ -71,6 +76,9 @@ function send(){
  if(output&&(!chatSources.get(c)?.current||output.selection||/sheet|শিট|selection|share|png|photo|image/i.test(s)))return exportSheet(s,output)
  if(paneReady){
  s=normalizeVoiceOrder(s)
+ const field=fieldOrder(s)
+ if(field)return editField(s,field)
+ if(!c.pending&&chatSources.get(c)?.items?.length&&batchOrder(s))return startEntries(s)
  const format=formatRequest(s)
  if(format)return formatLive(s,format)
  
@@ -274,7 +282,7 @@ function settings(){
  (identity?button('sync',label('Sync workspace','সিঙ্ক করুন')+'<span>›</span>'):'')+
  button('ai',label('AI models','AI মডেল')+'<span>›</span>')+
  (hostedKit()?button('speechAccount',label('Cloud voice','ক্লাউড ভয়েস')+'<span>'+(voiceAccount?aiProviders[voiceAccount.provider]:'›')+'</span>'):'')+
- button('inputs',label('Voice & photos','ভয়েস ও ছবি')+'<span>'+esc($('lang').selectedOptions[0].text)+'</span>')+
+ button('examples',label('Command examples','কমান্ডের উদাহরণ'))+button('inputs',label('Voice & photos','ভয়েস ও ছবি')+'<span>'+esc($('lang').selectedOptions[0].text)+'</span>')+
  button('access',label('Permissions & storage','অনুমতি ও স্টোরেজ')+'<span>›</span>')+
  button('language',label('Greeting language','শুভেচ্ছার ভাষা')+'<span>'+(state.language==='bn-BD'?'বাংলা':state.language==='en-US'?'English':'Auto')+'</span>')+
  toggle('theme','Dark mode','ডার্ক মোড',state.theme)+button('profile',label('My profile','আমার প্রোফাইল')+'<span>›</span>')+
@@ -309,7 +317,7 @@ async function importFile(f){
 }
 document.addEventListener('click',e=>{let el=e.target.closest('[data-a]');if(el)action(el.dataset.a,el.dataset.id,el).catch(e=>info(e.message))})
 document.addEventListener('keydown',e=>{if(e.target.id==='note'&&e.key==='Enter')access();if(e.target.matches('td')&&e.key==='Enter')e.target.click()})
-$('msg').oninput=e=>{$('voiceFallback').hidden=true;chat().text=e.target.value;let previous=isBn();if(chat().text.trim())detectLanguage(chat().text);if(previous!==isBn()&&$('greeting')){showSlide()}scheduleDraftSave();info('');e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px'}
+$('msg').oninput=e=>{fitDraft();$('voiceFallback').hidden=true;chat().text=e.target.value;let previous=isBn();if(chat().text.trim())detectLanguage(chat().text);if(previous!==isBn()&&$('greeting')){showSlide()}scheduleDraftSave();info('');e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px'}
 $('msg').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!busy){e.preventDefault();if(rec){sendAfterVoice=rec;rec.stop()}else send()}}
 $('msg').addEventListener('pointerdown',()=>{if(rec)rec.stop()})
 document.addEventListener('keydown',e=>{if(rec&&e.key==='Escape'){e.preventDefault();cancelVoice()}})
@@ -349,3 +357,9 @@ async function start(){
  load()
 }
 start()
+if(typeof MutationObserver!=='undefined'){
+ const status=$('note')
+ const update=()=>status.classList.toggle('warning',/failed|paused|newer|two versions|unavailable|only|backup|waiting|conflict|full/i.test(status.textContent))
+ new MutationObserver(update).observe(status,{childList:true,characterData:true,subtree:true})
+ update()
+}

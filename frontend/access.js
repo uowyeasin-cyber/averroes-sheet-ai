@@ -104,7 +104,7 @@ function welcomeScreen(empty){
  const box=$('hello'),freshView=feedChat!==chat()
  feedChat=chat()
  box.classList.toggle('workTip',!empty)
- if(!empty&&!state.quotes){box.replaceChildren();return}
+ if(!empty){box.replaceChildren();return}
  box.innerHTML='<div id="greeting"></div>'+(state.quotes?'<div class="rot" id="rot"></div>':'')
  if(empty&&(freshView||!state.quotes))slide=0
  else if(!empty)slide=1
@@ -132,7 +132,11 @@ function showSlide(){
  }
  if(url)label+=bn?' · ভাবার্থ ↗':' · paraphrase ↗'
  }
- $('msg').placeholder=bn?'নির্দেশ লিখুন অথবা ডেটা পেস্ট করুন…':'Ask Sheet AI or paste your data…'
+ if(!slide&&!state.quotes){
+ title=bn?'শিটে কী করতে চান?':'What would you like to do?'
+ label=bn?'ফাইল দিন, লিখুন বা মাইকে বলুন।':'Drop files, paste data or speak a command.'
+ }
+ $('msg').placeholder=bn?'Sheet AI-কে বলুন…':'Ask Sheet AI…'
  const node=$('greeting');if(!node)return
  node.lang=bn?'bn':'en'
  node.innerHTML='<div class="fade"><h1 class="'+(slide?'ref':'')+'">'+esc(title)+'</h1>'+(url?'<a target="_blank" rel="noopener noreferrer" href="'+url+'">'+esc(label)+'</a>':'<p>'+esc(label)+'</p>')+'</div>'
