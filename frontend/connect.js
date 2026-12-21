@@ -640,7 +640,7 @@ async function proposeLive(s){
 // Resolve a header against the worksheet at the time of the command.
 function fieldOrder(raw){
  if(/[\n\r?]/.test(raw))return
- const s=raw.trim().replace(/[।]$/,'')
+ const s=raw.trim().replace(/[।]$/,'').replace(/^(?:(?:can|could|would) you |please |দয়া করে |দয়া করে )+/i,'').replace(/^(chnage|chage|chang|changee) /i,'change ').replace(/^udpate /i,'update ').replace(/\b(?:rwo|roww) (?=\d)/i,'row ')
  let m=s.match(/^(?:(?:set|edit|update|change)\s+)?(?:in\s+)?row\s+(\d+)\s*[, ]\s*(?:set |change |update |edit )?(?:column )?(.{1,65}?)\s*(?:=| to | as )\s*(.+)$/i)
  if(m)return {row:Number(m[1]),key:m[2].trim(),value:m[3].trim()}
  m=s.match(/^(?:set|edit|update|change)\s+(?:the )?(?:column )?(.{1,65}?)\s+(?:in |on |for )?row\s+(\d+)\s+(?:to |as |=)(.+)$/i)
@@ -654,6 +654,18 @@ function resolveField(headers,field,origin){
  let matches=exact.filter(v=>v.x===key)
  if(!matches.length&&/^[a-z]$/i.test(key))return num(key)
  if(!matches.length)matches=exact.filter(v=>entryKey(v.x)===entryKey(key))
+ // Only suggest a unique near match. editField always confirms the actual header.
+ if(!matches.length&&/^[a-z ]{4,50}$/.test(key)){
+ const near=(a,b)=>{
+ if(a.length<b.length)return near(b,a)
+ if(a.length-b.length>1)return false
+ let i=0
+ while(i<b.length&&a[i]===b[i])i++
+ if(a.length>b.length)return a.slice(i+1)===b.slice(i)
+ return a.slice(i+1)===b.slice(i+1)||(a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2))
+ }
+ matches=exact.filter(v=>near(key,v.x))
+ }
  if(matches.length!==1)throw Error('Choose one column by letter. Headers · '+headers.join(' · ').slice(0,350))
  return origin+matches[0].i
 }
@@ -675,7 +687,7 @@ async function editField(s,q){
  const before=snapshot(),old=cell.values[0][0],addr=col(x)+q.row
  if(cell.formulas[0][0]!==old)throw Error('Formula protected · '+addr)
  const value=outputValues([[q.value]])[0][0]
- const label=ws.name+'!'+addr+' · '+q.key+'\n'+JSON.stringify(old)+' → '+q.value
+ const label=ws.name+'!'+addr+' · '+q.key+' → '+(header.text[0][x-used.columnIndex]||col(x))+'\n'+JSON.stringify(old)+' → '+q.value
  if(!await paneConfirm(label))return
  const active=sheets.getActiveWorksheet();active.load('id');header.load('text');cell.load('values,formulas');await ctx.sync()
  if(c!==chat()||ws.id!==active.id||snapshot()!==before)throw Error('Worksheet changed. Check the row again.')

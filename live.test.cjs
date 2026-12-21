@@ -48,6 +48,9 @@ vm.runInContext('('+function(){
  console.log('Voice normalization, exports, formatting and vision validation passed')
 }.toString()+')()',ctx)
 vm.runInContext('('+function(){
+ assert.equal(fieldOrder('Please chnage Amuont in rwo 7 to 50').key,'Amuont')
+ assert.equal(resolveField(['Vendor','Amount'],'Amuont',0),1)
+ assert.throws(()=>resolveField(['Cost','Cast'],'Cest',0))
  const q=fieldOrder('৫ নম্বর রোতে Amount ২৫০ করো')
  assert.deepEqual(q,{row:5,key:'Amount',value:'250'})
  assert.deepEqual(fieldOrder('Change Amount in row 7 to 199.99'),{row:7,key:'Amount',value:'199.99'})

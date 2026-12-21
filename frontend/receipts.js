@@ -22,6 +22,9 @@ function receiptRead(text,score,file){
  if(f.foreign)flags.push('Non-USD currency')
  const expected=sub+tax+tip+fee-discount
  if(f.total&&sub!==null&&Number.isFinite(expected)&&expected!==cents(f.total))flags.push('Total differs from subtotal, tax, fees, tips and discounts')
+ if(sub!==null&&Number.isSafeInteger(expected)&&expected>0&&(!f.total||expected!==cents(f.total))&&!/refund|void|return receipt|balance forward|shipping|surcharge/i.test(text)&&!f.foreign){
+ flags.push('Check original · calculated from visible charges $'+(expected/100).toFixed(2)+' · not confirmed')
+ }
  return {...f,file,text,kind,flags}
 }
 function receiptIssues(items){
