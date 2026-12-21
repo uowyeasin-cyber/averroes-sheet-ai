@@ -13,7 +13,7 @@ async function cloudCall(data,signal,onText){
  if(navigator.onLine===false)throw Error('Offline. Your draft stays here. Reconnect or use local AI.')
  let res
  for(let attempt=0;attempt<2;attempt++){
- res=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+data.token,'Content-Type':'application/json'},credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal,body:JSON.stringify({model:'openrouter/free',messages:data.messages,stream:!!data.stream,max_tokens:data.probe?12:1200})})
+ res=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+data.token,'Content-Type':'application/json'},credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal,body:JSON.stringify({model:'openrouter/free',messages:data.messages,stream:!!data.stream,max_tokens:data.probe?12:data.vision?3500:1200})})
  if(attempt||![502,503,504].includes(res.status)||signal?.aborted)break
  await new Promise(resolve=>setTimeout(resolve,350))
  signal?.throwIfAborted()

@@ -431,6 +431,7 @@ async function writeLive(s,o){
  const message=await Excel.run(async ctx=>{
  const sheets=ctx.workbook.worksheets
  if(o.newTab){
+ if(chatSources.get(c)?.items?.some(x=>x.weak)&&!await paneConfirm('Unverified scan or AI reading. Create a new tab for review? Check dates and amounts against the original before using them.','Create review sheet'))return
  const name=o.name?.trim()||b?.name
  if(name&&(/[\\/?*:[\]]/.test(name)||name.length>31||/^'|'$/.test(name)))throw Error('Use a sheet name up to 31 characters without / \\ ? * [ ] :')
  sheets.load('items/name');await ctx.sync()
@@ -493,4 +494,145 @@ async function writeLive(s,o){
  answerChat(s,message)
  }
  }catch(e){info('Excel · '+e.message)}finally{busy=false}
+}
+
+function sheetOutput(s){
+ const m=s.trim().match(/^(save|export|download|create|make|share|send)(?: (?:the |this |active )?(?:sheet|table|selection))?(?: as)? (?:a )?(pdf|png|image|photo|xlsx|excel file)$/i)
+ if(m&&!(m[1].match(/create|make/i)&&/excel file/i.test(m[2])))return {kind:/image|photo/i.test(m[2])?'png':m[2].toLowerCase().split(' ')[0].replace('excel','xlsx'),share:/share|send/i.test(m[1]),selection:/selection/i.test(s)}
+ if(/^(?:share|save|download)(?: (?:this|the|active))? (?:sheet|workbook)$/i.test(s))return {kind:'xlsx',share:/share/i.test(s)}
+ if(/^(?:শিটটা |শিট |এক্সেল শিট |এটা |সিলেকশন )?(?:ছবি|ফটো|পিডিএফ|পিডিএফে|এক্সেল) (?:করে দাও|বানাও|শেয়ার করো|সেভ করো|ডাউনলোড করো)$/i.test(s)&&!/এক্সেল (করে দাও|বানাও)/.test(s))return {kind:/পিডিএফ/.test(s)?'pdf':/ছবি|ফটো/.test(s)?'png':'xlsx',share:/শেয়ার/.test(s),selection:/সিলেকশন/.test(s)}
+}
+async function sheetImage(b){
+ const h=b.data.length,w=Math.max(...b.data.map(r=>r.length))
+ if(h>120||w>15)throw Error('Choose a selection of up to 120 rows and 15 columns for PNG.')
+ const c=document.createElement('canvas'),ctx=c.getContext('2d')
+ const font='17px sans-serif'
+ ctx.font='bold '+font
+ const widths=Array.from({length:w},(_,i)=>Math.max(110,...b.data.map(r=>Math.ceil(ctx.measureText(String(r[i]??'')).width)+30)))
+ const width=widths.reduce((a,n)=>a+n,0),height=58+h*38
+ if(width>5200||width*height>15000000||b.data.some(r=>r.some(x=>/[\r\n]/.test(x))))throw Error('Use PDF for long text or choose fewer cells.')
+ c.width=width;c.height=height
+ ctx.fillStyle='#102e2b';ctx.fillRect(0,0,c.width,58)
+ ctx.font='bold 21px sans-serif';ctx.fillStyle='#fff';ctx.fillText(b.name,14,36,c.width-28)
+ b.data.forEach((r,i)=>{
+ const y=58+i*38;let x=0
+ ctx.fillStyle=i?i%2?'#ffffff':'#edf6f3':'#09715f';ctx.fillRect(0,y,c.width,38)
+ ctx.font=i?font:'bold '+font;ctx.fillStyle=i?'#152624':'#fff'
+ widths.forEach((n,j)=>{ctx.fillText(String(r[j]??''),x+14,y+25);x+=n})
+ })
+ return new Promise((ok,no)=>c.toBlob(v=>v?ok(v):no(Error('PNG export failed.')),'image/png'))
+}
+async function exportSheet(s,o){
+ busy=true
+ try{
+ let b=chat().pending?.b||book()
+ if(paneReady)b=await Excel.run(async ctx=>{
+ const ws=ctx.workbook.worksheets.getActiveWorksheet(),r=o.selection?ctx.workbook.getSelectedRange():ws.getUsedRange(true)
+ ws.load('name');r.load('rowCount,columnCount');await ctx.sync()
+ if(r.rowCount>2001||r.columnCount>60)throw Error('Use a smaller selection (2,001 rows × 60 columns maximum).')
+ r.load(o.kind==='xlsx'?'values':'text');await ctx.sync()
+ return {name:ws.name,data:(o.kind==='xlsx'?r.values:r.text).map(row=>row.map(v=>String(v??'')))}
+ })
+ else if(o.selection)throw Error('Select cells in Excel first.')
+ else if(!b&&chatSources.has(chat()))b=liveSource()
+ if(!b)throw Error('Open a table first.')
+ check(b)
+ const title=b.name.replace(/[\\/:*?"<>|]/g,'_').slice(0,75)
+ const blob=o.kind==='png'?await sheetImage(b):o.kind==='pdf'?await fullPDF(title,b.data.map(row=>row.join('    |    ')).join('\n')):new Blob([await writeBook(b)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
+ const file=new File([blob],title+'.'+o.kind,{type:blob.type})
+ const dl=()=>{const a=document.createElement('a');a.download=file.name;a.href=URL.createObjectURL(file);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+ const note=file.name+' · Values only · '+b.data.length+' rows. The original workbook and its sharing permissions are unchanged.'
+ if(o.share){
+ dialog('Share a copy','<p>'+esc(note)+'</p><button id="pickShare" class="dark">Choose recipient</button><button id="saveCopy">Download copy</button><small id="shareStatus"></small>')
+ $('saveCopy').onclick=dl
+ const ok=navigator.canShare?.({files:[file]})
+ $('pickShare').hidden=!ok
+ if(!ok)$('shareStatus').textContent='Sharing is unavailable here. Download the copy or use Excel Share for the original workbook.'
+ $('pickShare').onclick=async()=>{try{await navigator.share({files:[file]});closeDlg()}catch(e){$('shareStatus').textContent=e.message}}
+ }else{dl();answerChat(s,'Download prepared · '+note)}
+ }catch(e){info(e.message)}finally{busy=false}
+}
+function formatRequest(s){
+ const t=digits(s.trim()).replace(/[।.!]$/,'')
+ const m=t.match(/^(?:format |make |set )?(selection|[a-z]{1,3}\d+(?::[a-z]{1,3}\d+)?)\s+(?:(?:as|to) )?(bold|normal|usd|currency|percent|date|autofit|বোল্ড|ডলার|তারিখ)(?: করো| করে দাও)?$/i)
+ if(m)return {range:m[1].toUpperCase(),style:m[2].toLowerCase()}
+}
+async function formatLive(s,o){
+ busy=true
+ try{
+ const result=await Excel.run(async ctx=>{
+ const sheets=ctx.workbook.worksheets,ws=sheets.getActiveWorksheet()
+ if(o.range!=='SELECTION')orderBox(o.range)
+ const r=o.range==='SELECTION'?ctx.workbook.getSelectedRange():ws.getRange(o.range)
+ ws.load('id');r.load('address,rowCount,columnCount');await ctx.sync()
+ if(r.rowCount*r.columnCount>5000)throw Error('Select at most 5,000 cells.')
+ const label=o.style+' · '+r.address
+ if(!await paneConfirm(label,'Format cells'))return
+ const current=sheets.getActiveWorksheet();current.load('id');await ctx.sync()
+ if(current.id!==ws.id)throw Error('Worksheet changed.')
+ if(o.style==='autofit')r.format.autofitColumns()
+ else if(/normal|bold|বোল্ড/.test(o.style))r.format.font.bold=o.style!=='normal'
+ else{
+ const code=/date|তারিখ/.test(o.style)?'mm/dd/yyyy':o.style==='percent'?'0.00%':'"$"#,##0.00'
+ r.numberFormat=Array.from({length:r.rowCount},()=>Array(r.columnCount).fill(code))
+ }
+ await ctx.sync();return label
+ })
+ if(result)answerChat(s,'Formatted '+result)
+ }catch(e){info(e.message)}finally{busy=false}
+}
+
+function normalizeVoiceOrder(s){
+ if(/[\n\r\t]/.test(s))return s
+ const x=s.replace(/^(?:please |can you please |could you please |আমাকে |দয়া করে |দয়া করে )/i,'')
+ const t=x.replace(/[।.!]$/,'').trim()
+ const nums=['শূন্য','এক','দুই','তিন','চার','পাঁচ','ছয়','সাত','আট','নয়','দশ','এগারো','বারো','তেরো','চৌদ্দ','পনেরো','ষোলো','সতেরো','আঠারো','উনিশ','বিশ']
+ const num=n=>nums.includes(n)?String(nums.indexOf(n)):digits(n)
+ let m=t.match(/^(\S+) *(?:নাম্বার|নম্বর|নং) *(?:রো|সারি|row)(?:টা|টি)? *(ডিলিট|মুছে|বাদ|যোগ|ইনসার্ট|অ্যাড) *(?:করো|করে দাও|দাও|করুন)$/i)
+ if(m&&/^\d+$/.test(num(m[1])))return (/ডিলিট|মুছে|বাদ/.test(m[2])?'delete':'insert')+' row '+num(m[1])
+ m=t.match(/^(?:please )?(?:put|write|enter|type)\s+(.+?)\s+(?:in|into|at)\s+(?:cell )?([a-z]{1,3}) *(\d+)$/i)
+ if(m)return 'Set '+m[2]+m[3]+' to '+m[1]
+ m=t.match(/^([এবিসিডইফজএইচকে‌]+|[a-z]{1,3})\s*(\S+) *(?:সেলে|এ|তে) *(.+?) *(?:লিখে দাও|বসাও|করো|করে দাও)$/i)
+ if(m&&/^\d+$/.test(num(m[2]))){
+ const k=({'এ':'A','বি':'B','সি':'C','ডি':'D','ই':'E','এফ':'F','জি':'G','এইচ':'H','কে':'K'})[m[1]]||m[1]
+ if(/^[a-z]{1,3}$/i.test(k))return 'Set '+k+num(m[2])+' to '+num(m[3])
+ }
+ if(/^(?:এই |সব |সবগুলো |রিসিটগুলো |রিসিপ্টগুলো |রিসিট |রিসিপ্ট |ফাইলটা |ফটো |ছবিগুলো |পিডিএফ |ডেটা |ডাটা |তথ্য |দিয়ে |দিয়ে |নিয়ে |নিয়ে |থেকে |একটা |একটি |নতুন )+এক্সেল *(?:শিট|শীট|ফাইল)? *(?:বানাও|বানিয়ে দাও|বানিয়ে দাও|তৈরি করে দাও|তৈরি করো)$/.test(t))return 'Create Excel sheet'
+ return x
+}
+
+// The model can only suggest an allow-listed instruction. Never evaluate model code.
+function approvedRoute(text){
+ if(typeof text!=='string'||text.length>600||/[\n\r?]/.test(text))return
+ const rows=rowRequest(text)
+ if(rows)return ()=>executeRows(text,rows)
+ const format=formatRequest(text)
+ if(format)return ()=>formatLive(text,format)
+ const dest=excelDestination(text)
+ if(dest)return ()=>writeLive(text,dest)
+ const op=rangeOrder(text)
+ if(op)return ()=>rangeCommand(text,{...op,live:true})
+ const q=inspectCells(text)
+ if(q?.cell)return ()=>workRequest('Active sheet: '+text)
+}
+async function proposeLive(s){
+ const c=chat(),startText=$('msg').value.trim(),session=assistantSession,controller=new AbortController()
+ aiBusy=controller
+ let timer,perform
+ try{
+ if(session.provider==='freeRouter'&&!await paneConfirm('Send only this command to OpenRouter and its selected provider? No worksheet or attachment is included.\n'+s,'Interpret command'))return
+ if(c!==chat()||controller.signal.aborted)return
+ timer=setTimeout(()=>controller.abort(),session.provider==='local'?90000:25000)
+ $('stopAI').hidden=false;$('stopAI').onclick=()=>controller.abort()
+ info('Interpreting Excel command…')
+ const messages=[{role:'system',content:'Translate one explicit user request into exactly one Excel command. Reply only {"command":"..."} or {"command":null} for questions, negatives, ambiguous or unsupported actions. No guesses, no code. Formats: delete row 7, insert row 5, set B2 to 30, edit row 3: Tea | 50, append row: Tea | 20, copy A1:B3 to F4, create sheet Sales with columns Name, Amount, write at B5, append after row 7, format A1:B1 bold, format B2:B8 USD. Keep the original values and row numbers. Do not substitute examples.'},{role:'user',content:s}]
+ const r=await(session.provider==='local'?localAI(messages,controller.signal):cloudCall({...session,messages},controller.signal))
+ clearTimeout(timer)
+ const cmd=JSON.parse(r.text.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi,'')).command
+ const fn=approvedRoute(cmd)
+ if(!fn)throw Error('Specify a row, cell or start address. No changes made.')
+ if(c===chat()&&$('msg').value.trim()===startText&&!controller.signal.aborted&&await paneConfirm('Your request\n'+s+'\n\nProposed Excel command\n'+cmd,'Use this command')&&c===chat()&&!controller.signal.aborted)perform=fn
+ }catch(e){info('Excel · '+e.message+' · Nothing changed.')}
+ finally{clearTimeout(timer);if(aiBusy===controller){aiBusy=null;$('stopAI').hidden=true}}
+ if(perform)return perform()
 }

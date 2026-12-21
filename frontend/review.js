@@ -302,15 +302,18 @@ function captureVoice(){
  try{r.abort()}catch{}
  const rescue=keep&&retry&&!heard&&source===state&&active===chat()&&canRecordVoice()
  if(rescue)preferRecorder=true
+ const submit=typeof sendAfterVoice!=='undefined'&&sendAfterVoice===session
  const version=fallbackVersion
  const recovering=backup.finish(rescue?clip=>{
  if(version!==fallbackVersion||source!==state||active!==chat()||rec||busy||box.value!==original)return
- if(clip.size>0)captureMixed(clip,null,bn?'bn':'en')
+ if(clip.size>0){
+ captureMixed(clip,null,bn?'bn':'en')
+ if(submit&&rec&&typeof sendAfterVoice!=='undefined')sendAfterVoice=rec
+ }
  else info(silent)
  }:null)
  if(active!==chat()||source!==state)return
  box.value=original;box.style.height=oldHeight;info('')
- const submit=typeof sendAfterVoice!=='undefined'&&sendAfterVoice===session
  if(submit)sendAfterVoice=null
  if(!keep)return
  if(loopingSpeech(heard))return voiceFallback(bn?'একই কথা বারবার এসেছে। আবার বলুন।':'Repeated speech ignored. Your draft is unchanged.')
@@ -349,12 +352,13 @@ function captureVoice(){
  if(text)parts.push(text)
  }
  if(!parts.length){if(Array.from(e.results).some(r=>r.isFinal&&loopingSpeech(r[0]?.transcript||''))){heard='';finish(true,bn?'একই কথা বারবার এসেছে। আবার বলুন।':'Repeated speech ignored. Try again.')}return}
+ if(roundText===parts.join(' '))return
  roundText=parts.join(' ')
  lastResult=Date.now()
  heard=[prefix,roundText].filter(Boolean).join(' ')
  if(loopingSpeech(heard))return finish(true)
  box.value=[original.trimEnd(),heard].filter(Boolean).join(' ')
- box.style.height='auto';box.style.height=box.scrollHeight+'px';box.scrollTop=box.scrollHeight
+ if(box.scrollHeight>box.clientHeight){box.style.height=box.scrollHeight+'px';box.scrollTop=box.scrollHeight}
  if(!stopping){
  info(bn?'শুনছি · বাংলা':'Listening · English')
  arm(5000)
@@ -380,7 +384,7 @@ function captureVoice(){
  finish(true)
  }
  // SpeechRecognition requests its own microphone access on this tap.
- arm(30000)
+ arm(8000)
  r.start()
  }catch{finish(true,failed)}
 }

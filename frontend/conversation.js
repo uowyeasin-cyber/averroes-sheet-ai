@@ -36,8 +36,9 @@ async function readDocument(f,scan=false,ocrPage=null){
  for(let i=1;i<=doc.numPages;i++){
  const page=await doc.getPage(i),content=await page.getTextContent()
  const line=pdfLines(content.items)
- if(line)text+='[Page '+i+']\n'+line+'\n'
- if(scan&&!line){
+ const scanPage=scan&&(!line||/^(?:page\s*)?\d{1,3}(?:\s*(?:of|\/)\s*\d{1,3})?$/i.test(line))
+ if(line&&!scanPage)text+='[Page '+i+']\n'+line+'\n'
+ if(scanPage){
  if(doc.numPages>1&&!ocrPage)throw Error('This PDF includes scanned pages. Attach it through the message box.')
  
  const size=page.getViewport({scale:1}),viewport=page.getViewport({scale:Math.min(3,2200/Math.max(size.width,size.height))})
@@ -49,7 +50,7 @@ async function readDocument(f,scan=false,ocrPage=null){
  const part=new File([image],f.name+'.png',{type:'image/png'})
  if(!ocrPage)return part
  const result=await ocrPage(part,i)
- if(!result?.trim())throw Error('Unreadable scan on page '+i)
+ if(!result?.trim())throw Error('Unreadable scan on page '+i+'. Retry with a clearer image or free vision.')
  text+='[Page '+i+']\n'+result+'\n'
  }
  page.cleanup()

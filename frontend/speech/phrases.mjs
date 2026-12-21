@@ -23,7 +23,7 @@ class PhraseInput extends AudioWorkletProcessor{
  const keep=Math.floor(sampleRate*.18)
  this.buf.copyWithin(0,this.n-keep,this.n);this.n=keep
  }
- if(this.last&&this.n-this.last>sampleRate*(this.n>sampleRate*5 ? .20 : .55))this.flush(false)
+ if(this.last&&this.n-this.last>sampleRate*(this.n>sampleRate*6 ? .48 : .85))this.flush(false)
  return true
  }
 }

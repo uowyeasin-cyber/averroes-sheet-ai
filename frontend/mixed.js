@@ -57,7 +57,7 @@ function watchSpeech(){
 }
 async function captureMixed(file,account=null,locale='auto'){
  clearRetryClip()
- let savedClip,loading='',modelError=false
+ let decodingFull=false,savedClip,loading='',modelError=false
  const controller=account?new AbortController():null
  if(!mixedAvailable())return voiceFallback('Open the hosted app for mixed speech or use your keyboard mic.')
  if(file&&file.size>8e6)return voiceFallback('Choose an audio clip under 8 MB.')
@@ -66,14 +66,19 @@ async function captureMixed(file,account=null,locale='auto'){
  const parts=[],box=$('msg')
  const original=box.value,oldHeight=box.style.height
  let preparing=null,channel=null,waiting=0,flushed=false,received=false,uncertain=false,fragments=[],flushTimer
+ let shown=''
  const preview=text=>{
- if(ended||active!==chat()||state!==source||!text||voiceNoise(text))return
+ if(ended||active!==chat()||state!==source||!text||text===shown||voiceNoise(text))return
+ shown=text
  box.value=[original.trimEnd(),text].filter(Boolean).join(' ')
  box.style.height='auto';box.style.height=box.scrollHeight+'px';box.scrollTop=box.scrollHeight
  }
  function complete(){
  if(!flushed||waiting||!savedClip||ended)return
  const text=fragments.join(' ').trim()
+ if(uncertain&&savedClip&&!decodingFull&&savedClip.size>0&&savedClip.size<=8000000){
+ decodingFull=true;fragments=[];return decode(savedClip)
+ }
  if(uncertain&&text&&!voiceNoise(text)){
  if(typeof sendAfterVoice!=='undefined'&&sendAfterVoice===session)sendAfterVoice=null
  end('',text);voiceFallback(isBn()?'কিছু অংশ অস্পষ্ট। লেখাটি যাচাই করুন।':'Partial transcript. Check before sending.');return
@@ -121,7 +126,7 @@ async function captureMixed(file,account=null,locale='auto'){
  if(recorder?.state==='recording')try{recorder.stop()}catch{}
  release()
  if(!text&&!account&&(modelError||waiting||decoding||problem.includes('timed out')))unloadSpeech()
- else voiceExpiry=setTimeout(unloadSpeech,120000)
+ else voiceExpiry=setTimeout(unloadSpeech,300000)
  if(rec!==session)return
  const submit=typeof sendAfterVoice!=='undefined'&&sendAfterVoice===session
  if(submit)sendAfterVoice=null
@@ -177,16 +182,9 @@ async function captureMixed(file,account=null,locale='auto'){
  info('Starting…');watch(30000)
  try{
  if(!file){
- let accepting=true
- const ready=account?null:phraseChannel(onphrase).then(v=>{if(!accepting||ended){v?.close();return null}preparing=v;return v})
+ const ready=account?null:phraseChannel(onphrase).then(v=>{if(ended||stopped){v?.close();return null}preparing=v;return v})
  stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}})
  if(ended){release();return}
- if(ready){
- channel=await Promise.race([ready,new Promise(resolve=>setTimeout(()=>resolve(null),700))])
- accepting=false;preparing=null
- if(ended){channel?.close();release();return}
- if(channel)try{channel.start(stream)}catch{channel.close();channel=null}
- }
  monitor.connect(stream)
  recorder=new MediaRecorder(stream,{audioBitsPerSecond:64000})
  recorder.ondataavailable=e=>{if(!ended&&e.data.size)parts.push(e.data)}
@@ -202,6 +200,13 @@ async function captureMixed(file,account=null,locale='auto'){
  }
  recorder.onerror=()=>end('Recording failed. Please retry.')
  recorder.start();started=Date.now()
+ // The recorder owns the beginning of the utterance even if the worklet loads late.
+ if(ready)ready.then(v=>{
+ if(!v)return
+ if(stopped||ended||Date.now()-started>60){preparing=null;v.close();return}
+ preparing=null
+ try{v.start(stream);channel=v}catch{v.close()}
+ })
  const tick=()=>{
  const secs=Math.floor((Date.now()-started)/1000)
  if(modelError)return session.stop()
@@ -212,7 +217,7 @@ async function captureMixed(file,account=null,locale='auto'){
  }
  info((account?aiProviders[account.provider]:(monitor.signal()===true?(isBn()?'শব্দ পাচ্ছি':'Sound detected'):(isBn()?'রেকর্ড হচ্ছে':'Recording')))+' · '+secs+'s'+loading)
  }
- tick();interval=setInterval(tick,250);watch(185000)
+ tick();interval=setInterval(tick,160);watch(185000)
  }
  if(account)return file?decode(file):undefined
  speechWorker??=new Worker('./speech/worker.mjs',{type:'module'})
@@ -227,7 +232,7 @@ async function captureMixed(file,account=null,locale='auto'){
  if(data.error)return failModel()
  if(data.ready){globalThis.speechReady=true;loading='';$('voiceNotice').hidden=true;return}
  if(data.loading!==undefined)loading=' · '+data.file+' '+data.loading+'%'
- if(data.partial)preview([...fragments,data.partial].join(' '))
+ if(data.partial&&data.partial.trim().split(/\s+/).length>=3)preview([...fragments,data.partial].join(' '))
  if(data.text!==undefined){
  const t=data.text.trim()
  if(data.phrase){

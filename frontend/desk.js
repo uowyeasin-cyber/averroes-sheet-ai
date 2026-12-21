@@ -5,7 +5,7 @@ document.querySelectorAll('[data-i]').forEach(e=>{e.innerHTML=icon(e.dataset.i);
 const identity=document.querySelector?.('meta[name="sheet-user"]')
 let key='sheetDesk3' ,email='',state,rec,busy=false
 const fresh=()=>({name:'New chat',events:[],versions:[],pos:-1,text:'',links:[]}),chat=()=>state.chats[state.id],book=()=>chat().versions[chat().pos],now=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})
-function load(){disconnectSpeech();resetAI();let data,corrupt=false;try{data=JSON.parse((deviceDB?deviceRecord:null)||readSafe(key)||'null');if(data&&(!Array.isArray(data.chats)||!data.chats[data.id]||!data.chats.every(c=>['events','versions','links'].every(k=>Array.isArray(c[k])))))throw Error()}catch{corrupt=true;data=null;info('Saved data could not be read. Open a backup before saving.')}state=data?.chats?.[data.id]?data:{chats:[fresh()],id:0,name:'',theme:true,lang:mixedAvailable()&&typeof MediaRecorder!=='undefined'?'auto':'en-US',memory:true,quotes:true};if(!state.appearance){state.theme=true;state.appearance=2}remember=!deviceUnavailable&&!corrupt&&(readSafe(key+'.access')==='yes'||(!readSafe(key+'.access')&&(!!deviceDB||!!readSafe(key))));$('lang').value=state.lang;draw()}
+function load(){disconnectSpeech();resetAI();let data,corrupt=false;try{data=JSON.parse((deviceDB?deviceRecord:null)||readSafe(key)||'null');if(data&&(!Array.isArray(data.chats)||!data.chats[data.id]||!data.chats.every(c=>['events','versions','links'].every(k=>Array.isArray(c[k])))))throw Error()}catch{corrupt=true;data=null;info('Saved data could not be read. Open a backup before saving.')}state=data?.chats?.[data.id]?data:{chats:[fresh()],id:0,name:'',theme:true,lang:window.SpeechRecognition||window.webkitSpeechRecognition?'en-US':mixedAvailable()&&typeof MediaRecorder!=='undefined'?'auto':'en-US',memory:true,quotes:true};if(!state.appearance){state.theme=true;state.appearance=2}remember=!deviceUnavailable&&!corrupt&&(readSafe(key+'.access')==='yes'||(!readSafe(key+'.access')&&(!!deviceDB||!!readSafe(key))));$('lang').value=state.lang;draw()}
 let saveTimer
 function scheduleDraftSave(){
  clearTimeout(saveTimer)
@@ -67,7 +67,13 @@ function send(){
  if(!/[\n\t]/.test(s)&&loopingSpeech(s)&&!/^\s*(?:add row|append|create .+ columns?) /i.test(s))return info(isBn()?'একই কথা বারবার এসেছে। লেখাটি ঠিক করে পাঠান।':'Repeated phrase detected. Check the draft before sending.')
  if(queuedFiles.has(c)){detectLanguage(s);return submitFiles(s)}if(!s){if(chatSources.has(c))info('Ask a question about the attachment.');return}detectLanguage(s);scheduleDraftSave();if($('greeting'))showSlide();
  info('')
+ const output=sheetOutput(s)
+ if(output&&(!chatSources.get(c)?.current||output.selection||/sheet|শিট|selection|share|png|photo|image/i.test(s)))return exportSheet(s,output)
  if(paneReady){
+ s=normalizeVoiceOrder(s)
+ const format=formatRequest(s)
+ if(format)return formatLive(s,format)
+ 
  const dest=excelDestination(s)
  if(dest)return writeLive(s,dest)
  }
@@ -95,6 +101,7 @@ function send(){
  }
  if(!/[\n\t]/.test(s))s=spokenRequest(s)
  if(!c.pending&&paneReady){
+ const rows=rowRequest(s);if(rows)return executeRows(s,rows)
  const dest=excelDestination(s)
  if(dest)return writeLive(s,dest)
  const order=rangeOrder(s)
@@ -114,6 +121,7 @@ function send(){
  if(excelIntent(s)&&!chatSources.has(c))return excelAction(excelIntent(s))
  if(!c.pending&&!chatSources.has(c)&&smartCommand(s))return
  if(!c.pending&&typeof receiptCommand==="function"&&receiptCommand(s))return
+ if(paneReady&&!c.pending&&!question(s)&&/^(?:delete|remove|insert|append|edit|set|format|change|create|make|add|copy)\b|ডিলিট|মুছে|বসাও|লিখে দাও|ইনসার্ট|অ্যাড কর/i.test(s)&&['local','freeRouter'].includes(aiMode())&&s.length<=600&&!/[\n\r]/.test(s))return proposeLive(s)
  if(!c.pending&&routeChat(s))return
  if(!/^(set |rename |add column |change |update |edit )/i.test(s)&&!/[\n\t]/.test(s)&&(/receipts?|রসিদ|রিসিট|রিসিপ্ট/i.test(s)||(/columns?|কলাম/i.test(s)&&/rows?|রো|সারি/i.test(s))))return startBatch(s)
  if(c.pending)return info('Apply or cancel the current preview first.')
@@ -310,9 +318,9 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelVoice
 function updateVoiceNotice(){
  const n=$('voiceNotice')
  n.hidden=state.lang!=='auto'||$('lang').value==='cloud'||!!globalThis.speechReady
- n.textContent=n.hidden?'':isBn()?'Auto · প্রথমবার প্রায় ১০০ MB ডাউনলোড':'Auto · First use downloads about 100 MB'
+ n.textContent=n.hidden?'':isBn()?'Auto · প্রথমবার প্রায় ১০০ MB ডাউনলোড':'Auto · On-device download ~100 MB. For live speech choose EN or বাংলা in supported browsers.'
 }
-$('lang').onchange=e=>{cancelVoice();if(e.target.value==='cloud'){$('voiceNotice').hidden=true;return};state.lang=e.target.value;updateVoiceNotice();save();if(document.body.classList.contains('empty'))showSlide()}
+$('lang').onchange=e=>{cancelVoice();preferRecorder=false;if(e.target.value==='cloud'){$('voiceNotice').hidden=true;return};state.lang=e.target.value;updateVoiceNotice();save();if(document.body.classList.contains('empty'))showSlide()}
 $('file').onchange=e=>{intake(e.target.files);e.target.value=''}
 document.ondragover=e=>e.preventDefault()
 document.ondrop=e=>{e.preventDefault();if(!$('modal').open){if(e.dataTransfer.files.length)intake(e.dataTransfer.files);else insertDraft(e.dataTransfer.getData('text/plain'))}}

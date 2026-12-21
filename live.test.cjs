@@ -33,3 +33,17 @@ assert.equal(pdfLines([{str:'Item',transform:[1,0,0,1,0,100],width:30},{str:'Pri
 console.log('Live Excel adapter checks passed')
 }
 vm.runInContext('('+test.toString()+')()',ctx).catch(e=>{console.error(e);process.exitCode=1})
+vm.runInContext('('+function(){
+ assert.equal(normalizeVoiceOrder('তিন নম্বর রো ডিলিট করে দাও'),'delete row 3')
+ assert.equal(normalizeVoiceOrder('Put 120 into cell B 4'),'Set B4 to 120')
+ assert.equal(normalizeVoiceOrder('বি দুই সেলে ৩০ বসাও'),'Set B2 to 30')
+ assert.equal(sheetOutput('share sheet as PDF').kind,'pdf')
+ assert(sheetOutput('save selection as PNG').selection)
+ assert(!sheetOutput('Create Excel sheet'))
+ assert.equal(formatRequest('Format C2:C7 USD').style,'usd')
+ assert(!approvedRoute('execute arbitrary code'))
+ assert(!approvedRoute('delete row 3\nset B1 to 30'))
+ assert.equal(visualResult(JSON.stringify({text:'Total $50',purpose:'Payment due'})).text,'Total $50')
+ assert.throws(()=>visualResult('{}'))
+ console.log('Voice normalization, exports, formatting and vision validation passed')
+}.toString()+')()',ctx)
