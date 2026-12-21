@@ -346,17 +346,20 @@ function captureVoice(){
  if(done)return
  if(active!==chat()||source!==state)return session.cancel()
  let parts=[]
+ const reviewRepeat=()=>finish(true,bn?'একই কথা বারবার এসেছে। লেখাটি মিলিয়ে নিন।':'Repetition detected. Review the draft before sending.',false)
  for(let i=0;i<e.results.length;i++){
- const options=Array.from(e.results[i],x=>x.transcript.trim()).filter(x=>!voiceNoise(x))
- const text=(bn&&options.find(x=>/[ঀ-৿]/.test(x)))||options[0]
- if(text)parts.push(text)
+ const options=Array.from(e.results[i]).filter(x=>!voiceNoise(x.transcript))
+ if(!options.length&&e.results[i].isFinal&&Array.from(e.results[i]).some(x=>loopingSpeech(x.transcript)))return reviewRepeat()
+ // Keep the top hypothesis even in bilingual mode. Never swap numbers based on script.
+ if(options.length)parts.push(options[0].transcript.trim())
  }
- if(!parts.length){if(Array.from(e.results).some(r=>r.isFinal&&loopingSpeech(r[0]?.transcript||''))){heard='';finish(true,bn?'একই কথা বারবার এসেছে। আবার বলুন।':'Repeated speech ignored. Try again.')}return}
+ if(!parts.length)return
  if(roundText===parts.join(' '))return
  roundText=parts.join(' ')
  lastResult=Date.now()
- heard=[prefix,roundText].filter(Boolean).join(' ')
- if(loopingSpeech(heard))return finish(true)
+ const candidate=[prefix,roundText].filter(Boolean).join(' ')
+ if(loopingSpeech(candidate))return reviewRepeat()
+ heard=candidate
  box.value=[original.trimEnd(),heard].filter(Boolean).join(' ')
  if(box.scrollHeight>box.clientHeight){box.style.height=box.scrollHeight+'px';box.scrollTop=box.scrollHeight}
  if(!stopping){

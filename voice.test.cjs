@@ -19,6 +19,13 @@ function unlocked(){
  assert.equal(ctx.rec,null);assert.equal($('msg').readOnly,false);assert.equal($('voiceBar').hidden,true)
 }
 async function test(){
+ run('captureVoice()')
+ request.onresult({results:[[{transcript:'Amount 250'},{transcript:'টাকা ২৫'}]]})
+ assert.equal($('msg').value,'draft Amount 250')
+ speak('come on, '.repeat(15),true)
+ unlocked()
+ assert.equal($('msg').value,'draft Amount 250')
+ $('msg').value='draft'
  run('captureVoice()');speak('বাংলা');assert.equal($('msg').value,'draft বাংলা')
  assert.equal(timers.get(id).ms,5000)
  request.onspeechend();assert.equal(timers.get(id).ms,5000)
