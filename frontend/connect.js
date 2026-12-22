@@ -162,7 +162,7 @@ async function workRequest(s){
  const text=src&&!explicit.test(s)&&!attached&&(!local||src.current)?src.text:null
  if(pdf||xlsx){
  if(!text&&!b)throw Error('Attach a file, paste data or open a sheet first.')
- if(xlsx&&text){if(src.receipts)return receiptCommand('excel');return stage(sourceRows(src),s)}
+ if(xlsx&&text){if(src.receipts&&!requestedFields(s))return receiptCommand('excel');return stage(sourceRows(src,s),s)}
  const title=(text?src.name:b.name).replace(/[\\/:*?"<>|]/g,'_').slice(0,80)
  const file=pdf?await fullPDF(title,text||b.data.map((r,i)=>(i+1+(b.y||0))+'   '+r.map((v,j)=>col(j+(b.x||0))+'  '+v).join('    |    ')).join('\n')):new Blob([await writeBook(check(b))],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=title+(pdf?'.pdf':'.xlsx');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
@@ -170,12 +170,23 @@ async function workRequest(s){
  }
  }catch(e){info(e.message)}finally{busy=false}
 }
-function sourceRows(src){
+function sourceRows(src,s=''){
+ if(src.items?.length&&!/raw text|line by line|প্রতি লাইন/i.test(s)){
+ if(src.items.every(x=>x.table)&&!requestedFields(s)){
+ const h=src.items[0].table[0]
+ if(src.items.every(x=>JSON.stringify(x.table[0])===JSON.stringify(h)))return check({name:'Data',data:[h,...src.items.flatMap(x=>x.table.slice(1))]})
+ }
+ return documentRegister(src.items,s)
+ }
  const rows=[['Source','Line','Text']]
  for(const x of src.items||[{file:src.name,text:src.text}])x.text.split('\n').forEach((l,i)=>{if(l.trim())rows.push([x.file,String(i+1),l])})
  return check({name:'Extracted data',data:rows})
 }
+function pdfToSheet(s){
+ return !/[?？\n]|^(?:how|why|what|do not|don't|কীভাবে|কিভাবে)|করো না/i.test(s)&&/(?:pdf|পিডিএফ|পি ডি এফ).*(?:excel|xlsx|spreadsheet|sheet|এক্সেল|শিট|টেবিল)/i.test(s)&&!/(?:excel|sheet|এক্সেল|শিট)\s*(?:to|থেকে)\s*(?:pdf|পিডিএফ)/i.test(s)
+}
 function workIntent(s){
+ if(pdfToSheet(s)&&chatSources.get(chat())?.items?.length)return false
  if(/[\r\n]/.test(s))return false
  const t=s.replace(/^(?:active (?:sheet|excel)|খোলা শিট)\s*[:·]\s*/i,'')
  const q=inspectCells(t),src=chatSources.get(chat())
@@ -403,27 +414,26 @@ function excelDestination(raw){
  if(/^(?:excel|এক্সেল|(?:make|create) (?:an? )?excel|(?:একটা |নতুন |আমাকে |একটি |এই |ফাইল |থেকে |ডেটা |ডাটা |দিয়ে |দিয়ে |সব |গুলো |এগুলো |এগুলোকে |রিসিট |রিসিটগুলো |ছবি |ছবিগুলো |পিডিএফ )*(?:এক্সেল ?(?:শিট|শীট|ফাইল)?|শিট|শীট) *(?:তৈরি করে দাও|বানাও|বানিয়ে দাও|বানিয়ে দাও|তৈরি করো|করে দাও|তৈরি করুন)|excel (?:sheet )?(?:banaw|banao|kore dao))$/i.test(s))return {newTab:true}
  if(/^(?:convert|turn|make|create) (?:this |the |these |a |an )?(?:files?|data|photos?|receipts?|pdf|table|it|excel sheet|spreadsheet) (?:from|into|to|using) (?:an? |the |these |this )?(?:excel|spreadsheet|excel sheet|files?|photos?|receipts?|pdf|data)$/i.test(s))return {newTab:true}
 }
-function liveSource(){
+function liveSource(s=''){
  const src=chatSources.get(chat()),items=src?.items
  if(chat().pending)return chat().pending.b
  if(!src||src.current===false)return book()
  if(!items?.length)return {name:'Data',data:verifiedTable(src.text)}
+ if(requestedFields(s))return documentRegister(items,s)
  if(items.every(x=>x.table)){
  const headers=items[0].table[0]
  if(items.some(x=>JSON.stringify(x.table[0])!==JSON.stringify(headers)))throw Error('The files have different headers. Import separately.')
  return {name:'Data',data:[headers,...items.flatMap(x=>x.table.slice(1))]}
  }
  if(src.receipts&&!items.some(x=>x.foreign))return receiptSheet(items)
- const records=entryRows(items)
- const fields=[...new Set(records.flatMap(r=>[...r.keys()]))].filter(k=>records.some(r=>r.get(k)))
- return {name:'Document register',data:[fields,...records.map(r=>fields.map(k=>r.get(k)||''))]}
+ return documentRegister(items,s)
 }
 async function writeLive(s,o){
  const c=chat()
  if(!paneReady)return info('Open the Excel add-in to write to a live worksheet.')
  busy=true
  try{
- const b=o.data?{data:o.data}:o.template?run(o.template,null):o.blank?null:o.display?c.pending?.b||book():liveSource()
+ const b=o.data?{data:o.data}:o.template?run(o.template,null):o.blank?null:o.display?c.pending?.b||book():liveSource(s)
  if(!b&&!o.newTab)throw Error('Attach files or prepare a table first.')
  const values=b?outputValues(b.data):[]
  const h=values.length,w=values[0]?.length||0
@@ -455,6 +465,7 @@ async function writeLive(s,o){
  const sh=sheets.getActiveWorksheet(),used=sh.getUsedRange(true),sel=o.selection?ctx.workbook.getSelectedRange():null
  sh.load('id,name');used.load('rowIndex,columnIndex,rowCount,columnCount');sel?.load('rowIndex,columnIndex')
  await ctx.sync()
+ if(o.emptySheet&&sh.id!==o.emptySheet)throw Error('Active sheet changed. Preview again.')
  const box=o.at?orderBox(o.at):null
  let x=box?.x??sel?.columnIndex??used.columnIndex,y=box?.y??sel?.rowIndex??(o.end?used.rowIndex+used.rowCount:o.row-1)
  let data=values
@@ -476,7 +487,8 @@ async function writeLive(s,o){
  const before=await load()
  if(r.formulas.some((row,j)=>row.some((v,k)=>v!==r.values[j][k])))throw Error('Destination includes formulas. Choose another range.')
  const occupied=r.values.some(row=>row.some(v=>v!==''&&v!=null))
- if(occupied||o.data||chatSources.has(c)||o.display){
+ if(o.emptySheet&&occupied)throw Error('Cells changed. Preview again.')
+ if(!o.emptySheet&&(occupied||o.data||chatSources.has(c)||o.display)){
  const sample=a=>a.slice(0,3).map(row=>row.join(' | ').slice(0,175)).join('\n')
  if(!await paneConfirm(r.address+' · '+data.length+' × '+w+(occupied?'\nReplace existing cells:\n'+sample(r.values):'')+'\nNew values:\n'+sample(data),occupied?'Replace in Excel':'Write to Excel'))return
  }

@@ -210,27 +210,13 @@ function micRestricted(){
  try{return policy?.allowsFeature?.('microphone')===false}catch{return false}
 }
 function voiceFallback(message){
- const version=++fallbackVersion,bn=state.lang==='bn-BD'||isBn()
- $('keyboardVoice').hidden=true
- $('keyboardVoice').textContent=bn?'কিবোর্ডের মাইক':'Use keyboard mic'
- $('localMic').hidden=true
- const restricted=micRestricted()
- if(restricted)message=bn?'এই উইন্ডোতে মাইক বন্ধ। Chrome-এ খুলুন।':'This window blocks the mic. Open in Chrome.'
- if(!restricted&&state.lang!=='auto'&&typeof MediaRecorder!=='undefined'&&navigator.mediaDevices?.getUserMedia&&navigator.permissions?.query&&mixedAvailable()){
- const current=chat()
- navigator.permissions.query({name:'microphone'}).then(p=>{
- if(version!==fallbackVersion||current!==chat()||rec||$('voiceFallback').hidden||p.state==='denied')return
- if(p.state==='prompt'||p.state==='granted'){
- $('localMic').textContent=bn?'Auto মাইক · ~১০০ MB':'Auto mic · ~100 MB'
- $('localMic').hidden=false
- }
- }).catch(()=>{})
- }
+ fallbackVersion++
+ const bn=state.lang==='bn-BD'||isBn(),restricted=micRestricted()
+ for(const id of ['keyboardVoice','localMic','helpMic'])$(id).hidden=true
+ if(restricted)message=bn?'এই উইন্ডোতে মাইক বন্ধ। ব্রাউজারে অ্যাপ খুলুন।':'Mic blocked in this window. Open the app in your browser.'
  info(message)
  $('voiceFallback').hidden=false
- $('helpMic').hidden=!(restricted||/blocked|allow|permission|অনুমতি|মাইক বন্ধ/i.test(message))
- $('helpMic').textContent=bn?'অনুমতি':'Permissions'
- if(typeof micLink==='function')micLink(bn,restricted||/blocked|allow|permission|অনুমতি|মাইক বন্ধ/i.test(message))
+ if(typeof micLink==='function')micLink(bn,restricted)
 }
 // If browser dictation fails, keep the same utterance for local transcription.
 // Only open the backup stream after a grant. No second permission prompt.
@@ -277,7 +263,7 @@ function captureVoice(){
  const bn=state.lang==='bn-BD',R=window.SpeechRecognition||window.webkitSpeechRecognition
  if((preferRecorder||!R)&&canRecordVoice())return captureMixed(null,null,bn?'bn':'en')
  const backup=voiceBackup()
- const failed=bn?'মাইক চালু হয়নি। কিবোর্ডের মাইক ব্যবহার করুন।':'Voice unavailable here. Try your keyboard mic or open the site in Chrome.'
+ const failed=bn?'মাইক চালু হয়নি। আবার চেষ্টা করুন।':'Microphone unavailable. Check your input device.'
  const silent=bn?'কথা ধরা পড়েনি। মাইক চাপুন, আবার বলুন।':'No words detected. Tap the mic to retry.'
  let r
  try{r=new R()}catch{return canRecordVoice()?captureMixed(null,null,bn?'bn':'en'):voiceFallback(failed)}
@@ -287,7 +273,7 @@ function captureVoice(){
  if(stopping)return finish(true)
  stopping=true
  info(bn?'লেখা নিচ্ছি…':'Finishing…')
- arm(1200)
+ arm(650)
  try{r.stop()}catch{finish(true)}
  }}
  function arm(ms){
@@ -301,7 +287,7 @@ function captureVoice(){
  $('mic').title='Dictate';$('voiceBar').hidden=true
  try{r.abort()}catch{}
  const rescue=keep&&retry&&!heard&&source===state&&active===chat()&&canRecordVoice()
- if(rescue)preferRecorder=true
+
  const submit=typeof sendAfterVoice!=='undefined'&&sendAfterVoice===session
  const version=fallbackVersion
  const recovering=backup.finish(rescue?clip=>{
@@ -318,7 +304,7 @@ function captureVoice(){
  if(!keep)return
  if(loopingSpeech(heard))return voiceFallback(bn?'একই কথা বারবার এসেছে। আবার বলুন।':'Repeated speech ignored. Your draft is unchanged.')
  if(recovering)return info(bn?'রেকর্ডিং থেকে লেখা নিচ্ছি…':'Reading recording…')
- if(rescue)return info(bn?'আবার মাইক চাপুন। এবার ডিভাইসে লেখা হবে।':'Tap the mic again for on-device transcription.')
+ if(rescue)return info(message||silent)
  if(!heard)return voiceFallback(message||silent)
  box.value=[original.trimEnd(),heard].filter(Boolean).join(' ')
  box.dispatchEvent(new Event('input',{bubbles:true}))
@@ -340,7 +326,7 @@ function captureVoice(){
  if(done||stopping)return
  if(!continuing)backup.start()
  info(bn?'মাইক চালু · কথা বলুন':'Mic on · Speak now')
- arm(continuing?5000:12000)
+ arm(continuing?2600:12000)
  }
  r.onresult=e=>{
  if(done)return
@@ -363,26 +349,26 @@ function captureVoice(){
  box.value=[original.trimEnd(),heard].filter(Boolean).join(' ')
  if(box.scrollHeight>box.clientHeight){box.style.height=box.scrollHeight+'px';box.scrollTop=box.scrollHeight}
  if(!stopping){
- info(bn?'শুনছি · বাংলা':'Listening · English')
- arm(5000)
+ if(!e.results[e.results.length-1]?.isFinal)arm(10000)
+ else arm(2600)
  }
  }
- r.onspeechend=()=>{if(!done&&!stopping&&heard)arm(5000)}
+ r.onspeechend=()=>{if(!done&&!stopping&&heard)arm(2600)}
  r.onerror=e=>{
  const reason={
- 'not-allowed':bn?'মাইকের অনুমতি দিন।':'Allow microphone access.',
+ 'not-allowed':bn?'মাইক বন্ধ। ব্রাউজারের সাইট সেটিংসে মাইক চালু করুন।':'Microphone blocked. Enable it in site settings.',
  'audio-capture':bn?'মাইক পাওয়া যায়নি।':'No microphone available.',
  'no-speech':silent,
- network:bn?'ভয়েস সার্ভিসে সংযোগ হয়নি।':'Speech service could not connect. Try keyboard dictation.'
+ network:bn?'ভয়েস সার্ভিসে সংযোগ হয়নি।':'Speech service unavailable. Check your connection.'
  }[e.error]||failed
  finish(true,heard?(bn?'আংশিক লেখা এসেছে। মিলিয়ে নিন।':'Partial dictation. Review before sending.'):reason,!['not-allowed','audio-capture'].includes(e.error))
  }
- r.onspeechstart=()=>{if(!done&&!stopping){info(bn?'শব্দ পাচ্ছি…':'Sound detected…');arm(45000)}}
+ r.onspeechstart=()=>{if(!done&&!stopping)arm(45000)}
  r.onend=()=>{
  if(done)return
- if(!stopping&&roundText&&Date.now()-lastResult<5000&&active===chat()&&source===state){
+ if(!stopping&&roundText&&Date.now()-lastResult<2600&&active===chat()&&source===state){
  prefix=heard;roundText='';continuing=true
- try{r.start();arm(5000);return}catch{}
+ try{r.start();arm(2600);return}catch{}
  }
  finish(true)
  }

@@ -24,7 +24,7 @@ async function test(){
  for(const permission of ['denied','granted','prompt']){
  ctx.navigator.permissions={query:async()=>({state:permission})}
  run("voiceFallback('Unavailable')");await new Promise(r=>setImmediate(r))
- assert.equal($('localMic').hidden,permission==='denied')
+ for(const id of ['localMic','keyboardVoice','helpMic'])assert.equal($(id).hidden,true)
  }
  const control={dataset:{a:'voiceAsk'}}
  $('micState').closest=()=>control

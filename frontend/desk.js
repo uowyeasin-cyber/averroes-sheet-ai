@@ -5,7 +5,7 @@ document.querySelectorAll('[data-i]').forEach(e=>{e.innerHTML=icon(e.dataset.i);
 const identity=document.querySelector?.('meta[name="sheet-user"]')
 let key='sheetDesk3' ,email='',state,rec,busy=false
 const fresh=()=>({name:'New chat',events:[],versions:[],pos:-1,text:'',links:[]}),chat=()=>state.chats[state.id],book=()=>chat().versions[chat().pos],now=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})
-function load(){disconnectSpeech();resetAI();let data,corrupt=false;try{data=JSON.parse((deviceDB?deviceRecord:null)||readSafe(key)||'null');if(data&&(!Array.isArray(data.chats)||!data.chats[data.id]||!data.chats.every(c=>['events','versions','links'].every(k=>Array.isArray(c[k])))))throw Error()}catch{corrupt=true;data=null;info('Saved data could not be read. Open a backup before saving.')}state=data?.chats?.[data.id]?data:{chats:[fresh()],id:0,name:'',theme:true,lang:window.SpeechRecognition||window.webkitSpeechRecognition?'en-US':mixedAvailable()&&typeof MediaRecorder!=='undefined'?'auto':'en-US',memory:true,quotes:true};if(!state.simpleHome){state.simpleHome=true;state.quotes=false}if(!state.appearance){state.theme=true;state.appearance=2}remember=!deviceUnavailable&&!corrupt&&(readSafe(key+'.access')==='yes'||(!readSafe(key+'.access')&&(!!deviceDB||!!readSafe(key))));$('lang').value=state.lang;draw()}
+function load(){disconnectSpeech();resetAI();let data,corrupt=false;try{data=JSON.parse((deviceDB?deviceRecord:null)||readSafe(key)||'null');if(data&&(!Array.isArray(data.chats)||!data.chats[data.id]||!data.chats.every(c=>['events','versions','links'].every(k=>Array.isArray(c[k])))))throw Error()}catch{corrupt=true;data=null;info('Saved data could not be read. Open a backup before saving.')}state=data?.chats?.[data.id]?data:{chats:[fresh()],id:0,name:'',theme:true,lang:window.SpeechRecognition||window.webkitSpeechRecognition?(/^bn/i.test(navigator.language)?'bn-BD':'en-US'):mixedAvailable()&&typeof MediaRecorder!=='undefined'?'auto':'en-US',memory:true,quotes:true};if(!state.simpleHome){state.simpleHome=true;state.quotes=false}if(!state.appearance){state.theme=true;state.appearance=2}remember=!deviceUnavailable&&!corrupt&&(readSafe(key+'.access')==='yes'||(!readSafe(key+'.access')&&(!!deviceDB||!!readSafe(key))));$('lang').value=state.lang;draw()}
 let saveTimer
 function scheduleDraftSave(){
  clearTimeout(saveTimer)
@@ -192,6 +192,7 @@ async function action(a,id='',el){
  if(busy&&a!=='close')return info('Reading your file…')
  if(await handleAccess(a,id))return
  switch(a){
+ case 'reviewDocuments':return reviewDocuments()
  case 'turnPage':pageIndex=i;draw();break
  case 'batch':startBatch($('msg').value);break
  case 'writeExcel':await excelAction('write');break
@@ -326,7 +327,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelVoice
 function updateVoiceNotice(){
  const n=$('voiceNotice')
  n.hidden=state.lang!=='auto'||$('lang').value==='cloud'||!!globalThis.speechReady
- n.textContent=n.hidden?'':isBn()?'Auto · প্রথমবার প্রায় ১০০ MB ডাউনলোড':'Auto · On-device download ~100 MB. For live speech choose EN or বাংলা in supported browsers.'
+ n.textContent=n.hidden?'':isBn()?'Auto · প্রথমবার প্রায় ১০০ MB ডাউনলোড':'Auto · First use downloads ~100 MB'
 }
 $('lang').onchange=e=>{cancelVoice();preferRecorder=false;if(e.target.value==='cloud'){$('voiceNotice').hidden=true;return};state.lang=e.target.value;updateVoiceNotice();save();if(document.body.classList.contains('empty'))showSlide()}
 $('file').onchange=e=>{intake(e.target.files);e.target.value=''}

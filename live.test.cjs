@@ -30,7 +30,23 @@ await writeLive('insert',excelDestination('B5 থেকে বসাও'));asser
 assert(excelDestination('একটা এক্সেল শিট তৈরি করে দাও').newTab)
 assert(!excelDestination('how do I add a sheet?'))
 assert.equal(pdfLines([{str:'Item',transform:[1,0,0,1,0,100],width:30},{str:'Price',transform:[1,0,0,1,90,100],width:30},{str:'Orange',transform:[1,0,0,1,0,80]}]),'Item\tPrice\nOrange')
-console.log('Live Excel adapter checks passed')
+const samples=Array.from({length:12},(_,i)=>({file:i+'.png',kind:'Receipt',text:'Vendor: City Store\nReceipt # '+(500+i)+'\nTax $1.20\nThank you for shopping!',date:'2026-12-18',total:String(i+20)}))
+const receiptRows=entryRows(samples)
+const dest={id:'test',x:0,y:0,data:[['Vendor','Amount'],['West','15']]}
+const preview=entryPreview(dest,receiptRows)
+assert.equal(preview.rows.filter(x=>x.selected).length,12)
+assert.deepEqual(preview.rows[11].values,['City Store','31'])
+assert(!importable({text:'... -- ~~'}))
+const range={load(){},rowIndex:1,columnIndex:0,rowCount:1,columnCount:2,values:[['West',15]],formulas:[['West',15]],address:'Sheet1!A2:B2'}
+const sh={load(){},id:'test',getRangeByIndexes:()=>({load(){},text:[dest.data[0]]})}
+Excel.run=async fn=>fn({sync:async()=>{},workbook:{worksheets:{getActiveWorksheet:()=>sh},getSelectedRange:()=>range}})
+await assert.rejects(replaceSelection(dest,[['Test','25'],['Test','30']],c),/Select/)
+range.formulas[0][1]='=15'
+await assert.rejects(replaceSelection(dest,[['Test','25']],c),/formulas/)
+range.formulas[0][1]=15
+assert.equal(await replaceSelection(dest,[['Test','25']],c),range.address)
+assert.deepEqual(range.values,[['Test',25]])
+console.log('12 receipt rows, selection guards, replacement and live adapter checks passed')
 }
 vm.runInContext('('+test.toString()+')()',ctx).catch(e=>{console.error(e);process.exitCode=1})
 vm.runInContext('('+function(){
@@ -60,6 +76,16 @@ vm.runInContext('('+function(){
  assert(batchOrder('সব ফাইলের তথ্য এই শিটের শেষে যোগ করো'))
  assert(!batchOrder('do not add to this sheet'))
  const records=entryRows([{text:'Supplier: West\nInvoice # 555\nSales Tax $2.50\nTotal $30.50',total:'30.50',file:'one.pdf',kind:'Invoice'},{text:'Task: Repair\nVendor: East',file:'two.png'}])
+ assert(pdfToSheet('convert this PDF to Excel'))
+ assert(pdfToSheet('পিডিএফ থেকে এক্সেল বানাও'))
+ assert(!pdfToSheet('Excel to PDF'))
+ const invoice={file:'bill.pdf',kind:'Invoice',company:'West',total:'22.00',text:'West\nInvoice # ABC\nSubtotal $20.00\nTax $2.00\nTotal $22.00\nTerms: Pay now\nContact: private'}
+ const bill=sourceRows({items:[invoice]},'Excel only vendor, tax and total')
+ assert.deepEqual(bill.data,[['Company','Tax','Amount'],['West','2.00','22.00']])
+ assert(!JSON.stringify(documentRegister([invoice])).includes('private'))
+ assert.deepEqual(requestedFields('শুধু তারিখ, দোকান ও মোট টাকা দিয়ে শিট বানাও'),['Date','Company','Amount'])
+ assert.throws(()=>documentRegister([invoice],'only date'))
+ assert.equal(entryPreview({data:[['Vendor','Amount']]},entryRows([{...invoice,weak:true}])).rows[0].selected,false)
  const p=entryPreview({data:[['Vendor','Reference','Tax','Amount','Task','Source']]},records)
  assert.deepEqual(p.rows.map(r=>r.values),[['West','555','2.50','30.50','','one.pdf'],['East','','','','Repair','two.png']])
  console.log('Mixed document mapping and named column commands passed')

@@ -130,13 +130,13 @@ function overview(items,bn){
 function documentAction(s){
  const src=chatSources.get(chat()),items=src?.items
  if(!items)return false
- const convert=(tableRequest(s)||/^(?:excel|এক্সেল)$/i.test(s)&&items.some(x=>x.total||x.table))&&!/columns?|কলাম|^how |কীভাবে|কিভাবে/i.test(s)
+ const convert=pdfToSheet(s)||(tableRequest(s)||/^(?:excel|এক্সেল)$/i.test(s)&&items.some(x=>x.total||x.table))&&!/columns?|কলাম|^how |কীভাবে|কিভাবে/i.test(s)
  const bn=isBn()
  if(/^(?:explain the context|summarize the document|what does this mean|কনটেক্সট বুঝাও|ফাইলটা বুঝিয়ে দাও|what is this(?: document| pdf)?(?: about)?|explain this(?: pdf| document)?|summarize this pdf|এটা কি|এটা কী|এখানে কি আছে|এখানে কী আছে|বুঝিয়ে দাও|summary|summari[sz]e(?: this)?|key points|সারাংশ|মূল তথ্য|কি আছে|কী আছে)[?।]?$/i.test(s)){
  if(aiMode()&&!items.some(x=>x.summary?.includes('AI reading ·'))){planWithAI(s,'answer',src);return true}
  answerChat(s,overview(items,bn));fileSuggestions(src);return true
  }
- if(items.length===1&&items[0].table){
+ if(items.length===1&&items[0].table&&!/(?:\bonly\b|শুধু|columns?\s*:)/i.test(s)){
  const b={name:items[0].file.replace(/\.[^.]+$/,''),data:items[0].table}
  if(convert||/^(?:open|preview|open excel|excel|খোলো|এক্সেল)$/i.test(s)){
  if(book())separatePreview(b,s);else stage(b,s)
@@ -144,15 +144,10 @@ function documentAction(s){
  }
  try{const calc=quickMetric(s,b);if(calc){answerChat(s,calc.text);return true}}catch(e){info(e.message);return true}
  }
- if(!src.receipts&&convert){
- if(!items.every(x=>x.table)&&items.some(x=>x.total||/service|activity|সার্ভিস|কার্যক্রম/i.test(x.text))){
- const records=entryRows(items)
- const fields=['Date','Company','Service','Activity','Amount','Currency','Location','Category','Reference','Source','Description'].filter(k=>records.some(r=>r.get(k)))
- const b=check({name:'Document register',data:[fields,...records.map(r=>fields.map(k=>r.get(k)||''))]})
+ if(src.receipts&&pdfToSheet(s)&&!requestedFields(s))return receiptCommand('excel')
+ if((!src.receipts&&convert)||(/excel|spreadsheet|এক্সেল|শিট|table/i.test(s)&&/(?:\bonly\b|শুধু|columns?\s*:)/i.test(s))){
+ const b=sourceRows(src,s)
  if(book())separatePreview(b,s);else stage(b,s)
- return true
- }
- try{let b=sourceRows(src);if(book())separatePreview(b,s);else stage(b,s)}catch(e){info(e.message)}
  return true
  }
  if(!src.receipts&&/^(?:excel|এক্সেল|create excel|create a spreadsheet|তালিকা বানাও|file index)$/i.test(s)){
@@ -165,7 +160,8 @@ function documentAction(s){
 function fileSuggestions(src){
  const bn=isBn(),box=$('clarify')
  box.hidden=false
- box.innerHTML=((book()||paneReady||src.items.some(x=>x.table&&/\.xlsx$/i.test(x.file))&&src.items.length>1)?button('fileTask',bn?'শিটে যোগ করুন':'Add to sheet','append'):'')+(src.items.every(x=>x.original)?button('reviewPhotos',bn?'ছবি যাচাই':'Review photos'):'')+button('fileTask','PDF','pdf')+button('fileTask',src.receipts?(bn?'এক্সেল ও অডিট':'Excel + audit'):(src.items.length===1&&src.items[0].table?'Preview sheet':bn?'তথ্যের তালিকা':'File index'),'excel')+(src.receipts?button('fileTask',bn?'মোট':'Total','total'):'')+button('reviewSource',bn?'লেখা দেখুন':'Read text')+button('mic',bn?'নির্দেশ বলুন':'Dictate')
+ box.innerHTML=button('reviewDocuments',bn?'শিট দেখে নিন':'Preview rows','','dark')+button('fileTask',src.receipts?'Excel + audit':'Excel','excel')+button('reviewSource',bn?'লেখা দেখুন':'Read text')+(src.items.every(x=>x.original)?button('reviewPhotos',bn?'ছবি যাচাই':'Review photos'):'')
+
 }
 async function submitFiles(s){
  const c=chat(),files=queuedFiles.get(c),job={cancelled:false},items=[],failed=[]
@@ -192,7 +188,7 @@ async function submitFiles(s){
  }catch(e){failed.push(f.name+' — '+e.message)}
  }
  if(job.cancelled||chat()!==c)return
- if(failed.length){if(items.length){log('Answer',overview(items,isBn())+'\n\nSkipped · '+failed.join(' · ')+'\nNothing written. Remove or replace unreadable files and retry.');draw()}info((isBn()?'সব ফাইল পড়া যায়নি। কোনো পরিবর্তন হয়নি। ':'Some files could not be read. Nothing changed. ')+failed.join(' · '));return}
+ if(failed.length&&!items.length){info((isBn()?'ফাইল পড়া যায়নি। ':'No readable files. ')+failed.join(' · '));return}
  const replace=chatSources.get(c)?.current===false
  const prev=replace?null:chatSources.get(c),all=[...(prev?.items||[]),...items]
  const body=items.map(x=>'['+x.file+']\n'+x.text).join('\n\n')
@@ -210,6 +206,11 @@ async function submitFiles(s){
  if(job.cancelled)info('Cancelled · Files kept in draft')
  }
  const src=chatSources.get(c)
+ if(failed.length){
+ answerChat(src.name,overview(src.items||items,isBn())+'\n\nSkipped · '+failed.join(' · ')+'\nReview the readable files before importing.')
+ if(src.items)fileSuggestions(src)
+ return
+ }
  if(!s){
  answerChat(src.name,overview(src.items||items,isBn()))
  if(src.items)fileSuggestions(src)
@@ -234,14 +235,14 @@ function handlePaste(e){
 
 // An attachment provides values only. The command selects the destination.
 const entryLabels={
- Company:'company|company name|merchant|supplier|vendor|store|ব্যবসা|কোম্পানি|প্রতিষ্ঠান|দোকান',
- Date:'date|transaction date|service date|তারিখ',
- Amount:'amount|expenses|expense|total|price|total amount|cost|খরচ|মূল্য|মোট|টাকা',
+ Subtotal:'subtotal|sub total|উপমোট',Company:'vendor name|merchant name|দোকানের নাম|company|company name|merchant|supplier|vendor|store|ব্যবসা|কোম্পানি|প্রতিষ্ঠান|দোকান',
+ Date:'invoice date|purchase date|receipt date|date|transaction date|service date|তারিখ',
+ Amount:'grand total|মোট টাকা|সর্বমোট|amount|expenses|expense|total|price|total amount|cost|খরচ|মূল্য|মোট|টাকা',
  Currency:'currency|মুদ্রা',Location:'location|address|city|ঠিকানা|লোকেশন',
  Category:'category|ক্যাটাগরি|খরচের ধরন',Service:'service|service name|সেবা|সার্ভিস',
  Activity:'activity|task|কাজ|কার্যক্রম',Reference:'reference|ref|invoice no|invoice number|invoice #|invoice id|receipt no|receipt #|order id|receipt number|রেফারেন্স',
  Source:'file|filename|source|receipt|ফাইল|রসিদ',Description:'description|details|notes|summary|বিবরণ|নোট',
- Recipient:'recipient|issued to|certificate holder',Course:'course|training|workshop',Tax:'tax|sales tax|vat|কর','Due date':'due date|payment due|due by',Type:'type|ধরন',Review:'review|যাচাই'
+ Recipient:'recipient|issued to|certificate holder',Course:'course|training|workshop',Tax:'ট্যাক্স|tax|sales tax|vat|কর','Due date':'due date|payment due|due by',Type:'type|ধরন',Review:'review|যাচাই'
 }
 function entryKey(h){
  const label=String(h).toLowerCase().trim().replace(/[_\s]+/g,' ')
@@ -256,13 +257,14 @@ function entryRows(items){
  for(const r of x.table.slice(1))if(r.some(v=>String(v).trim()))rows.push(new Map([['Source',x.file],...keys.map((k,i)=>[k,String(r[i]??'')])]))
  continue
  }
- const r=new Map([['Company',x.company||''],['Date',x.date||''],['Amount',x.total||''],['Source',x.file],['Type',x.kind],['Description',x.summary||keyLines(x.text)],['Review',[x.weak?'Check original':'',...(/Receipt|Invoice/.test(x.kind)?x.flags||[]:[])].filter(Boolean).join(' · ')]])
+ const r=new Map([['Company',x.company||''],['Date',x.date||''],['Amount',x.total||''],['Source',x.file],['Type',x.kind],['Description',x.text.match(/^(?:description|purpose|subject|details|notes|memo)\s*[:=]\s*(.+)$/im)?.[1]||''],['Review',[x.weak?'Check original':'',...(/Receipt|Invoice/.test(x.kind)?x.flags||[]:[])].filter(Boolean).join(' · ')]])
  for(const [k,v] of Object.entries(documentFields(x.text)))r.set(k,v)
  if(r.get('Due date')){
  const issued=x.text.match(/^(?:date|invoice date|transaction date)\s*[:=]\s*(\d{1,4}[/-]\d{1,2}[/-]\d{1,4})/im)
  r.set('Date',issued?.[1]||'')
  }
- if(x.kind==='Certificate'&&!documentFields(x.text).Company)r.set('Company','')
+ if(x.kind&&!/Receipt|Invoice/.test(x.kind)&&!documentFields(x.text).Company)r.set('Company','')
+ if(x.kind&&!/Receipt|Invoice/.test(x.kind)&&!/^\s*(?:amount|total|grand total)\s*[:=$]/im.test(x.text))r.set('Amount','')
  const labels=new Map()
  for(const line of x.text.split('\n')){
  const m=line.match(/^([^:=ঃ]{1,48})\s*[:=ঃ]\s*(.+)$/)
@@ -270,7 +272,13 @@ function entryRows(items){
  const k=entryKey(m[1]);if(['Source','Type','Review'].includes(k))continue
  labels.set(k,labels.has(k)?'':m[2].trim())
  }
- for(const [k,v] of labels)if(!r.get(k))r.set(k,v)
+ for(const [k,v] of labels)if(!r.get(k)&&v){
+ if(['Amount','Tax','Subtotal'].includes(k)){
+ if(!/^(?:USD *)?\$?\d+(?:\.\d{1,2})?$/i.test(v))continue
+ r.set(k,v.replace(/^(?:USD *)?\$?/i,''))
+ }else if(k!=='Date'||/^\d{4}-\d{2}-\d{2}$/.test(v))r.set(k,v)
+ }
+ if(!r.get('Description'))r.set('Description',r.get('Activity')||r.get('Service')||'')
  const codes=new Set((x.text.match(/\b(?:USD|MYR|RM|EUR|BDT|INR|GBP|CAD|AUD)\b|৳|€|£|₹/gi)||[]).map(v=>({RM:'MYR','৳':'BDT','€':'EUR','£':'GBP','₹':'INR'})[v.toUpperCase()]||v.toUpperCase()))
  if(!codes.size&&!x.foreign&&/\$\s*\d/.test(x.text))r.set('Currency','USD')
  if(codes.size===1)r.set('Currency',[...codes][0])
@@ -293,7 +301,9 @@ function entryHeaders(h){
 }
 function entryPreview(dest,records,command=''){
  const h=dest.data[0],keys=entryHeaders(h),lookup=new Set(dest.data.slice(1).map(entryFingerprint))
- const cols=keys.map(k=>records.some(r=>r.get(k))?k:'')
+ const wanted=requestedFields(command)
+ if(wanted&&wanted.some(k=>!keys.includes(k)||!records.some(r=>r.get(k))))throw Error('Check requested fields against the file and sheet headings.')
+ const cols=keys.map(k=>(!wanted||wanted.includes(k))&&records.some(r=>r.get(k))?k:'')
  for(const part of command.split(/[,;।\n]/)){
  const pair=part.match(/(?:^|\s)([\p{L}\p{M}0-9_]+)\s*(?:->|→|into column|কলামে)\s*([\p{L}\p{M}0-9_]+)\s*$/iu)
  if(!pair)continue
@@ -308,7 +318,7 @@ function entryPreview(dest,records,command=''){
  const values=cols.map(k=>r.get(k)||'')
  const mark=entryFingerprint(values),duplicate=lookup.has(mark)||likely.has(receiptId(values))
  lookup.add(mark);if(receiptId(values))likely.add(receiptId(values))
- return {values,duplicate,selected:!duplicate&&values.some(Boolean),file:r.get('Source')}
+ return {values,duplicate,selected:!duplicate&&!r.get('Review')&&values.some(Boolean),file:r.get('Source')}
  })
  return {rows,cols}
 }
@@ -353,14 +363,19 @@ async function startEntries(s){
  }
  if(!dest)throw Error(isBn()?'আগের Excel ফাইলটি সঙ্গে দিন অথবা অ্যাড-ইনে শিট খুলুন।':'Include one existing XLSX with the documents, open a workbook, or use the Excel add-in.')
  source=source.filter(x=>x.table!==dest.data)
+ const skipped=source.filter(x=>!importable(x))
+ source=source.filter(importable)
+ if(!source.length)throw Error('No clear fields. Check the original or send a clearer photo.')
+ dest={...dest,skipped:skipped.map(x=>x.file)}
  const records=entryRows(source)
  if(chat()!==c||src!==chatSources.get(c))return
  if(dest.live&&dest.data.length===1&&dest.data[0].every(v=>!v.trim())){
- busy=false;return writeLive(s,{at:'A1'})
+ const b=sourceRows({items:source},s)
+ return entryDialog({...dest,data:[b.data[0]],fresh:true},records,s,c,local,src)
  }
  if(dest.live&&batchOrder(s)){
  const {rows}=entryPreview(dest,records,s)
- const safe=/^(?:append|append to active sheet|add to sheet|শেষে যোগ করো)$/i.test(s)&&rows.every(r=>r.selected&&r.values.every(v=>String(v).trim()&&!/^[=+@-]/.test(v)))&&source.every(x=>!x.weak&&!x.foreign&&!x.flags?.length&&x.table&&x.table[0].length===dest.data[0].length)&&!/[→]|->/.test(s)
+ const safe=!skipped.length&&/^(?:append|append to active sheet|add to sheet|শেষে যোগ করো)$/i.test(s)&&rows.every(r=>r.selected&&r.values.every(v=>String(v).trim()&&!/^[=+@-]/.test(v)))&&source.every(x=>!x.weak&&!x.foreign&&!x.flags?.length&&x.table&&x.table[0].length===dest.data[0].length)&&!/[→]|->/.test(s)
  if(safe){
  await commitEntries(dest,rows.map(r=>r.values))
  chatSources.delete(c)
@@ -380,16 +395,29 @@ function entryDialog(dest,records,s,c,local,src){
  dialog(tr('Add rows','সারি যোগ করুন'),'<section id="entryPanel"><b>'+esc(dest.name)+'</b> · '+(dest.live?'Excel':tr('Local copy','স্থানীয় কপি'))+' · '+tr('Starts at row ','প্রথম সারি ')+first+
  '<p>'+esc(src.items.length)+' '+tr('files','ফাইল')+' · '+rows.length+' '+tr('rows','সারি')+' · '+rows.filter(r=>r.duplicate).length+' '+tr('possible duplicates','সম্ভাব্য ডুপ্লিকেট')+'</p><p>'+tr('Check column matches and amounts. Unchecked rows are skipped.','কলাম ও টাকার অঙ্ক মিলিয়ে নিন। টিক ছাড়া সারি বাদ যাবে।')+'</p><div class="entryScroll"><table><thead><tr><th>'+tr('Include','রাখুন')+'</th>'+h.map((v,j)=>'<th>'+esc(v)+'<select aria-label="'+esc(v)+'" id="map'+j+'"><option value="">—</option>'+fields.map(k=>'<option '+(k===cols[j]?'selected':'')+'>'+esc(k)+'</option>').join('')+'</select></th>').join('')+'</tr></thead><tbody id="entryList"></tbody></table></div><div class="row"><button id="prevEntries">‹</button><small id="entryPage"></small><button id="nextEntries">›</button></div><p id="entryError" role="alert"></p><button class="dark" id="postEntries"></button></section>')
  const go=$('postEntries'),status=$('entryError')
+ const skipped=dest.skipped||src.items.filter(x=>!importable(x)).map(x=>x.file)
+ if(skipped.length)go.insertAdjacentHTML('beforebegin','<p>⚠ '+tr('Skipped','বাদ গেছে')+' · '+esc(skipped.join(', '))+'</p>')
+ if(dest.live&&!dest.fresh){
+ go.insertAdjacentHTML('afterend','<button id="replaceRows">'+tr('Replace selected rows','নির্বাচিত সারি বদলান')+'</button>')
+ $('replaceRows').onclick=async()=>{
+ if(busy||c!==chat()||src!==chatSources.get(c))return
+ busy=true
+ try{
+ const addr=await replaceSelection(dest,rows.filter(r=>r.selected).map(r=>r.values.slice()),c)
+ if(addr){closeDlg();chatSources.delete(c);answerChat(s,'Updated '+addr)}
+ }catch(e){status.textContent=e.message}finally{busy=false}
+ }
+ }
  function count(){
  const selected=rows.filter(r=>r.selected).length
  go.disabled=!selected
- go.textContent=(dest.live?tr('Add to Excel','এক্সেলে বসান'):tr('Add to copy','কপিতে বসান'))+' · '+selected+' / '+rows.length
+ go.textContent=(dest.live?tr('Add to sheet','শিটে যোগ করুন'):tr('Add to copy','কপিতে বসান'))+' · '+selected+' / '+rows.length
  }
  function render(){
  const start=page*20
  $('entryPage').textContent=(start+1)+'–'+Math.min(rows.length,start+20)+' / '+rows.length
  $('prevEntries').disabled=!page;$('nextEntries').disabled=start+20>=rows.length
- $('entryList').innerHTML=rows.slice(start,start+20).map((r,i)=>'<tr><td><input type="checkbox" aria-label="Include '+(start+i+1)+'" '+(r.selected?'checked':'')+'><small>'+esc(r.file)+(r.duplicate?' · '+tr('Duplicate','পুনরাবৃত্ত'):'')+(records[start+i].get('Review')?' ⚠':'')+'</small></td>'+r.values.map((v,j)=>'<td><input type="text" aria-label="'+esc(h[j])+'" value="'+esc(v)+'"></td>').join('')+'</tr>').join('')
+ $('entryList').innerHTML=rows.slice(start,start+20).map((r,i)=>'<tr><td><input type="checkbox" aria-label="Include '+(start+i+1)+'" '+(r.selected?'checked':'')+'><small>'+esc(r.file)+(r.duplicate?' · '+tr('Duplicate','পুনরাবৃত্ত'):'')+(records[start+i].get('Review')?' ⚠ '+esc(records[start+i].get('Review')):'')+'</small></td>'+r.values.map((v,j)=>'<td><input type="text" aria-label="'+esc(h[j])+'" value="'+esc(v)+'"></td>').join('')+'</tr>').join('')
  Array.from($('entryList').rows).forEach((el,i)=>{
  const r=rows[start+i]
  el.querySelectorAll('input').forEach((input,j)=>input.oninput=()=>{if(j)r.values[j-1]=input.value;else r.selected=input.checked;count()})
@@ -410,6 +438,10 @@ function entryDialog(dest,records,s,c,local,src){
  const chosen=rows.filter(r=>r.selected).map(r=>r.values.slice())
  busy=true;go.disabled=true;status.textContent=tr('Saving…','সেভ হচ্ছে…')
  try{
+ if(dest.live&&dest.fresh){
+ closeDlg();busy=false
+ return await writeLive(s,{at:'A1',data:[dest.data[0],...chosen],emptySheet:dest.id})
+ }
  const b=await commitEntries(dest,chosen)
  closeDlg()
  chatSources.delete(c)
@@ -460,6 +492,7 @@ function documentFields(text){
  ['Recipient',/^(?:this certifies that|awarded to|issued to|recipient|name)\s*[:=]?\s*([^\n]{2,80})$/gim],
  ['Course',/^(?:course|training|workshop)\s*[:=]\s*([^\n]+)$/gim],
  ['Reference',/^\s*(?:certificate|invoice|receipt|order|ticket|work order|ref(?:erence)?)\s*(?:number|no\.?|id|#|:)\s*[:#-]?\s*([A-Z0-9][\w./-]*)\s*$/gim],
+ ['Subtotal',/^\s*sub\s*total\s*[:=]?\s*(?:USD\s*)?\$?([\d,]+(?:\.\d{1,2})?)\s*$/gim],
  ['Tax',/^\s*(?:sales\s+tax|tax|vat)\s*[:=]?\s*(?:USD\s*)?\$?([\d,]+(?:\.\d{1,2})?)\s*$/gim],
  ['Due date',/^\s*(?:due date|payment due|due by)\s*[:=]?\s*(\d{1,4}[/-]\d{1,2}[/-]\d{1,4})\s*$/gim],
  ['Company',/^\s*(?:vendor|merchant|company|supplier|store)\s*[:=]\s*([^\n]+)$/gim],
@@ -467,7 +500,66 @@ function documentFields(text){
  ['Service',/^\s*(?:service|service provided|service type)\s*[:=]\s*([^\n]+)$/gim]
  ]){
  const values=[...new Set([...text.matchAll(pattern)].map(m=>m[1].trim()))]
- if(values.length===1)result[k]=k==='Tax'?values[0].replaceAll(',',''):values[0]
+ if(values.length===1)result[k]=['Tax','Subtotal'].includes(k)?values[0].replaceAll(',',''):values[0]
  }
  return result
+}
+
+// A column list is an instruction from the user, never from an attachment.
+function requestedFields(command){
+ const m=command.match(/(?:\bonly\b|শুধু(?:মাত্র)?|\bcolumns?\s*:)\s*(.+)/i)
+ if(!m)return null
+ const tail=m[1].replace(/^(?:include|show|keep|extract|import|use|the)\s+/i,'').replace(/\s+(?:into|in excel|to excel|from|as a|columns?\b|দিয়ে|দিয়ে|নিয়ে|নিয়ে|রাখ|দাও|দেখা|যোগ|বসা|এক্সেল|কলাম|শিট|চাই).*$/i,'').replace(/[.।]$/,'')
+ const keys=tail.split(/\s*(?:[,;&]|\band\b|\sও\s|এবং)\s*/i).filter(Boolean).map(entryKey)
+ if(!keys.length||keys.some(k=>!Object.hasOwn(entryLabels,k)))throw Error('Check the requested columns. Example · only Vendor, Date, Tax, Total')
+ return [...new Set(keys)]
+}
+function documentRegister(items,command=''){
+ const records=entryRows(items),wanted=requestedFields(command)
+ const order=['Type','Date','Company','Reference','Due date','Recipient','Course','Service','Activity','Location','Category','Subtotal','Tax','Amount','Currency','Source','Review']
+ const fields=wanted||order.filter(k=>records.some(r=>r.get(k)))
+ if(wanted&&wanted.some(k=>!records.some(r=>r.get(k))))throw Error('Missing fields · '+wanted.filter(k=>!records.some(r=>r.get(k))).join(', ')+'. Check the source.')
+ if(!wanted&&items.some(x=>x.table)){
+ for(const x of items)if(x.table)for(const h of x.table[0])if(!fields.includes(entryKey(h)))fields.push(entryKey(h))
+ }
+ if(!fields.some(k=>!['Type','Source','Review'].includes(k))||records.some(r=>!fields.some(k=>!['Type','Source','Review'].includes(k)&&r.get(k))))throw Error('No matching data in one or more documents. Check the files or specify the fields.')
+ if(wanted&&!fields.includes('Review')&&records.some(r=>r.get('Review')))fields.push('Review')
+ return check({name:items.every(x=>x.kind==='Invoice')?'Invoices':items.every(x=>x.kind==='Receipt')?'Expenses':'Document register',data:[fields,...records.map(r=>fields.map(k=>r.get(k)||''))]})
+}
+function importable(x){
+ return !!(x.table||x.total||Object.keys(documentFields(x.text)).length||/^[^:=\n]{2,40}[:=]\s*\S+/m.test(x.text))
+}
+async function reviewDocuments(){
+ const c=chat(),src=chatSources.get(c),local=book()
+ if(!src?.items||c.pending)return info('Finish the current preview first.')
+ if(paneReady||local||src.items.some(x=>x.table&&/\.xlsx$/i.test(x.file))&&src.items.length>1)return startEntries('Review documents')
+ try{
+ const items=src.items.filter(importable)
+ if(!items.length)throw Error('No clear fields. Check the original or send a clearer photo.')
+ const b=sourceRows({items})
+ entryDialog({name:b.name,data:[b.data[0]],fresh:true},entryRows(items),'Review documents',c,local,src)
+ }catch(e){info(e.message)}
+}
+async function replaceSelection(dest,rows,c){
+ if(!rows.length||rows.some(r=>r.length!==dest.data[0].length||r.some(v=>!String(v).trim()||String(v).length>5000)))throw Error('Fill blank values before replacing cells.')
+ return Excel.run(async ctx=>{
+ const wb=ctx.workbook,tab=wb.worksheets.getActiveWorksheet(),range=wb.getSelectedRange()
+ tab.load('id');range.load('address,rowIndex,columnIndex,rowCount,columnCount,values,formulas')
+ await ctx.sync()
+ if(tab.id!==dest.id||range.columnIndex!==dest.x||range.rowIndex<=dest.y||range.columnCount!==dest.data[0].length||range.rowCount!==rows.length||range.rowIndex+range.rowCount>dest.y+dest.data.length)throw Error('Select '+rows.length+' existing data row(s) across all '+dest.data[0].length+' columns, excluding headers.')
+ const header=tab.getRangeByIndexes(dest.y,dest.x,1,range.columnCount)
+ header.load('text');await ctx.sync()
+ if(JSON.stringify(header.text[0])!==JSON.stringify(dest.data[0]))throw Error('Headings changed. Reopen the preview.')
+ if(range.formulas.some((r,i)=>r.some((v,j)=>v!==range.values[i][j])))throw Error('Selection contains formulas. Nothing replaced.')
+ const snapshot=()=>JSON.stringify([header.text,range.values,range.formulas])
+ const before=snapshot()
+ if(!await paneConfirm('Replace '+range.address+'?\n'+range.values[0].join(' | ').slice(0,180)+'\n→ '+rows[0].join(' | ').slice(0,180),'Replace selection'))return
+ const active=wb.worksheets.getActiveWorksheet(),sel=wb.getSelectedRange()
+ active.load('id');sel.load('address');header.load('text');range.load('values,formulas');await ctx.sync()
+ if(active.id!==dest.id||sel.address!==range.address||before!==snapshot()||chat()!==c)throw Error('Selection changed. Nothing replaced.')
+ const keys=entryHeaders(dest.data[0])
+ range.values=rows.map(r=>r.map((v,j)=>['Amount','Tax','Subtotal'].includes(keys[j])?outputValues([[v]])[0][0]:/^[\s\x00-\x1f]*[=+@-]/.test(v)?"'"+v:v))
+ await ctx.sync()
+ return range.address
+ })
 }

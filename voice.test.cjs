@@ -27,8 +27,8 @@ async function test(){
  assert.equal($('msg').value,'draft Amount 250')
  $('msg').value='draft'
  run('captureVoice()');speak('বাংলা');assert.equal($('msg').value,'draft বাংলা')
- assert.equal(timers.get(id).ms,5000)
- request.onspeechend();assert.equal(timers.get(id).ms,5000)
+ assert.equal(timers.get(id).ms,10000)
+ request.onspeechend();assert.equal(timers.get(id).ms,2600)
  const old=request
  await run("action('cancelVoice')");unlocked();assert.equal($('msg').value,'draft')
  run('captureVoice()');old.onend();old.onerror({error:'network'});assert(ctx.rec)
@@ -36,11 +36,11 @@ async function test(){
  run('captureVoice()');await run("action('paste')");assert($('msg').focused);unlocked()
  run('captureVoice()');request.onerror({error:'not-allowed'});unlocked();assert.equal($('voiceFallback').hidden,false)
  run('captureVoice()');request.onstart();assert.equal(timers.get(id).ms,12000);timers.get(id).cb();unlocked()
- run('captureVoice()');speak('দশটা row');run('rec.stop()');assert.equal(timers.get(id).ms,1200);timers.get(id).cb();unlocked()
+ run('captureVoice()');speak('দশটা row');run('rec.stop()');assert.equal(timers.get(id).ms,650);timers.get(id).cb();unlocked()
  assert.equal($('msg').value,'draft দশটা row')
  run('captureVoice()');speak('English',true);request.onend();speak('আরো কথা',true);run('rec.stop()');request.onend();unlocked();assert.equal($('msg').value,'draft দশটা row English আরো কথা')
  let sent=0;ctx.queueMicrotask=queueMicrotask;ctx.send=()=>sent++;run('captureVoice()');speak('hello');await run("action('send')");request.onend();await Promise.resolve();unlocked();assert.equal(sent,1)
- run('captureVoice()');speak('hello',true);assert.equal(timers.get(id).ms,5000);timers.get(id).cb();unlocked()
+ run('captureVoice()');speak('hello',true);assert.equal(timers.get(id).ms,2600);timers.get(id).cb();unlocked()
  assert($('msg').value.endsWith('hello'))
  let level=0
  ctx.window.AudioContext=class{
@@ -101,7 +101,7 @@ async function test(){
  assert.equal($('msg').value,base+' আমার sales')
  await run('captureMixed()');listener(messages[0]);worker.onmessage({data:{text:'come on, '.repeat(50),phrase:true}})
  await run("action('send')");await Promise.resolve();unlocked();assert.equal(sent,1);assert.equal($('msg').value,base+' আমার sales')
- assert.equal($('retryBn').hidden,false)
+ assert.equal($('retryClip').hidden,false);assert.notEqual($('retryBn').hidden,false)
  await run('captureMixed()');listener(messages[0]);worker.onmessage({data:{text:'temporary',phrase:true}})
  run('cancelVoice()');unlocked();assert.equal($('msg').value,base+' আমার sales')
  const before=$('msg').value
