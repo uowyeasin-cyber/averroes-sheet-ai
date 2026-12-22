@@ -70,7 +70,7 @@ async function captureMixed(file,account=null,locale='auto'){
  const preview=text=>{
  if(ended||active!==chat()||state!==source||!text||text===shown||voiceNoise(text))return
  shown=text
- box.value=[original.trimEnd(),text].filter(Boolean).join(' ')
+ box.value=[original.trimEnd(),speechDraft(text)].filter(Boolean).join(' ')
  box.style.height='auto';box.style.height=box.scrollHeight+'px';box.scrollTop=box.scrollHeight
  }
  function complete(){
@@ -136,7 +136,7 @@ async function captureMixed(file,account=null,locale='auto'){
  box.value=original;box.style.height=oldHeight
  if(problem){voiceFallback(problem);retryClip(savedClip,active,account);return}
  if(text){
- box.value=[box.value.trimEnd(),text].filter(Boolean).join(' ')
+ box.value=[box.value.trimEnd(),speechDraft(text)].filter(Boolean).join(' ')
  box.dispatchEvent(new Event('input',{bubbles:true}))
  info('')
  if(submit)queueMicrotask(()=>{if(chat()===active&&!rec)send()})

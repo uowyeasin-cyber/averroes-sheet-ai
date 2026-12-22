@@ -68,6 +68,20 @@ for(const [,name] of html.matchAll(/script src="([^"]+)"/g))if(!name.includes('m
 await new Promise(r=>setImmediate(r))
 vm.runInContext(`
 assert.equal(chat().name,'New chat')
+assistantSession={provider:'local'}
+draft('make an excel sheet');send()
+assert.equal(chat().pending.b.name,'Workbook')
+assert.equal(aiBusy,null)
+chat().pending=null;assistantSession=null
+assert.equal(instantSheet('আমাকে একটা এক্সেল শিট বানিয়ে দাও').name,'Workbook')
+assert.equal(instantSheet('make an inventory sheet').name,'Inventory')
+assert(!instantSheet('do not make an excel sheet'))
+assert.equal(speechDraft('make an excellent sheet'),'make an Excel sheet')
+assert.equal(speechDraft('একটা এক্সিলেন্ট শীট বানাও'),'একটা এক্সেল শিট বানাও')
+assert.equal(speechDraft('Set B2 to excellent sheet'),'Set B2 to excellent sheet')
+assert.equal(speechDraft('excellent work'),'excellent work')
+assert.equal(instantSheet('make an excel sheet with columns Name,Sales'),undefined)
+
 draft("এখানে কী করা যাবে");send();assert.equal($('clarify').hidden,false);assert(!chat().pending)
 draft('Create Sales with columns Date,Amount');send();assert.equal(chat().pending.b.name,'Sales')
 `,harness)
@@ -304,3 +318,23 @@ await vm.runInContext(String.raw`
 })()
 `,deviceContext)
 console.log('Device reload, concurrent edit protection, spoken instructions, free-only request checks passed')
+
+await vm.runInContext(`(async()=>{
+ const original=state
+ assert.equal(stillSafeToSwitch(),false)
+ chat().text='';remember=true
+ chat().pending=null
+ chatSources.delete(chat())
+ const cfg=accountConfig()
+ assert.equal(cfg.google,'')
+ assert(!signInOptions().includes('Continue with Google'))
+ assert.throws(()=>useProfile('ms','','test@example.org'))
+ assert.equal(state,original)
+ msClient={acquireTokenSilent:async()=>({account:{homeAccountId:'mock-account',username:'test@example.org'}})}
+ await signInProfile('profileMS',true)
+ assert.equal(key,'sheetDesk3.verified.ms.mock-account')
+ assert.equal(signedProfile.provider,'ms')
+ assert.notEqual(state,original)
+ assert.equal(book(),undefined)
+})()`,harness)
+console.log('Mock silent Microsoft profile, guest isolation and unavailable-provider checks passed')

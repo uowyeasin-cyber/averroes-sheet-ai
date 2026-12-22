@@ -5,7 +5,7 @@ document.querySelectorAll('[data-i]').forEach(e=>{e.innerHTML=icon(e.dataset.i);
 const identity=document.querySelector?.('meta[name="sheet-user"]')
 let key='sheetDesk3' ,email='',state,rec,busy=false
 const fresh=()=>({name:'New chat',events:[],versions:[],pos:-1,text:'',links:[]}),chat=()=>state.chats[state.id],book=()=>chat().versions[chat().pos],now=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})
-function load(){disconnectSpeech();resetAI();let data,corrupt=false;try{data=JSON.parse((deviceDB?deviceRecord:null)||readSafe(key)||'null');if(data&&(!Array.isArray(data.chats)||!data.chats[data.id]||!data.chats.every(c=>['events','versions','links'].every(k=>Array.isArray(c[k])))))throw Error()}catch{corrupt=true;data=null;info('Saved data could not be read. Open a backup before saving.')}state=data?.chats?.[data.id]?data:{chats:[fresh()],id:0,name:'',theme:true,lang:window.SpeechRecognition||window.webkitSpeechRecognition?(/^bn/i.test(navigator.language)?'bn-BD':'en-US'):mixedAvailable()&&typeof MediaRecorder!=='undefined'?'auto':'en-US',memory:true,quotes:true};if(!state.simpleHome){state.simpleHome=true;state.quotes=false}if(!state.appearance){state.theme=true;state.appearance=2}remember=!deviceUnavailable&&!corrupt&&(readSafe(key+'.access')==='yes'||(!readSafe(key+'.access')&&(!!deviceDB||!!readSafe(key))));$('lang').value=state.lang;draw()}
+function load(){disconnectSpeech();resetAI();let data,corrupt=false;try{data=JSON.parse((deviceDB?deviceRecord:null)||readSafe(key)||'null');if(data&&(!Array.isArray(data.chats)||!data.chats[data.id]||!data.chats.every(c=>['events','versions','links'].every(k=>Array.isArray(c[k])))))throw Error()}catch{corrupt=true;data=null;info('Saved data could not be read. Open a backup before saving.')}state=data?.chats?.[data.id]?data:{chats:[fresh()],id:0,name:'',theme:true,lang:window.SpeechRecognition||window.webkitSpeechRecognition?'live':mixedAvailable()&&typeof MediaRecorder!=='undefined'?'auto':'en-US',memory:true,quotes:true};if(!state.simpleHome){state.simpleHome=true;state.quotes=false}if(!state.appearance){state.theme=true;state.appearance=2}remember=!deviceUnavailable&&!corrupt&&(readSafe(key+'.access')==='yes'||(!readSafe(key+'.access')&&(!!deviceDB||!!readSafe(key))));$('lang').value=state.lang;draw()}
 let saveTimer
 function scheduleDraftSave(){
  clearTimeout(saveTimer)
@@ -41,7 +41,7 @@ function draw(){
  let c=chat(),b=book(),p=c.pending,show=p?.b||b,empty=!show&&!c.events.length
  if(show!==lastGrid){pageIndex=0;lastGrid=show}
  document.body.classList.toggle('night',state.theme);document.body.classList.toggle('empty',empty)
- $('profile').innerHTML='<b>'+esc((state.name||email||'G')[0].toUpperCase())+'</b><div>'+esc(state.name||'My profile')+'<small>Free · '+(identity?'My account':email?'Chrome profile':'Local')+'</small></div>'
+ $('profile').innerHTML='<b>'+esc((state.name||email||'G')[0].toUpperCase())+'</b><div>'+esc(state.name||signedProfile?.email||'My profile')+'<small>Free · '+(identity?'My account':email?'Chrome profile':'Local')+'</small></div>'
  $('title').textContent=c.name;$('recent').innerHTML=state.chats.map((v,i)=>button('open',esc(v.name),i,state.id===i?'selected':'')).reverse().join('')
  updateVoiceNotice();$('msg').value=c.text;fitDraft();window.refreshHint?.();$('export').hidden=!b;$('export').style.display=b?'':'none';$('export').disabled=!!p
  welcomeScreen(empty)
@@ -72,6 +72,24 @@ function send(){
  if(!/[\n\t]/.test(s)&&loopingSpeech(s)&&!/^\s*(?:add row|append|create .+ columns?) /i.test(s))return info(isBn()?'একই কথা বারবার এসেছে। লেখাটি ঠিক করে পাঠান।':'Repeated phrase detected. Check the draft before sending.')
  if(queuedFiles.has(c)){detectLanguage(s);return submitFiles(s)}if(!s){if(chatSources.has(c))info('Ask a question about the attachment.');return}detectLanguage(s);scheduleDraftSave();if($('greeting'))showSlide();
  info('')
+ if(!c.pending&&!/[\t\n]/.test(s)){
+ const quick=instantSheet(s)
+ if(quick){
+ const src=chatSources.get(c)
+ if(src?.current!==false&&src?.items?.length){
+ if(paneReady)return writeLive(s,{newTab:true})
+ try{
+ if(src.receipts)return receiptCommand('excel')
+ const b=sourceRows(src,s)
+ return book()?separatePreview(b,s):stage(b,s)
+ }catch(e){return info(e.message)}
+ }
+ if(!src||src.current===false){
+ if(paneReady)return writeLive(s,{newTab:true,blank:true,name:quick.name,data:quick.custom?quick.data:undefined})
+ return book()?separatePreview(quick,s):stage(quick,s)
+ }
+ }
+ }
  const output=sheetOutput(s)
  if(output&&(!chatSources.get(c)?.current||output.selection||/sheet|শিট|selection|share|png|photo|image/i.test(s)))return exportSheet(s,output)
  if(paneReady){
@@ -128,8 +146,9 @@ function send(){
  if(!c.pending){try{if(documentAction(s))return}catch(e){return info(e.message)}}
  if(excelIntent(s)&&!chatSources.has(c))return excelAction(excelIntent(s))
  if(!c.pending&&!chatSources.has(c)&&smartCommand(s))return
+ if(!c.pending&&!paneReady&&!chatSources.has(c)&&/^(?:make|create|new) .+ columns? |^(?:append|add row|add column|rename file) |নামে.*কলাম/i.test(s)){try{return stage(run(s,book()),s)}catch(e){return info(e.message)}}
  if(!c.pending&&typeof receiptCommand==="function"&&receiptCommand(s))return
- if(paneReady&&!c.pending&&!question(s)&&/^(?:delete|remove|insert|append|edit|set|format|change|create|make|add|copy)\b|ডিলিট|মুছে|বসাও|লিখে দাও|ইনসার্ট|অ্যাড কর/i.test(s)&&['local','freeRouter'].includes(aiMode())&&s.length<=600&&!/[\n\r]/.test(s))return proposeLive(s)
+ if(paneReady&&!c.pending&&!question(s)&&/^(?:delete|remove|insert|append|edit|set|format|change|create|make|add|copy)\b|ডিলিট|মুছে|বসাও|লিখে দাও|ইনসার্ট|অ্যাড কর/i.test(s)&&aiMode()==='freeRouter'&&s.length<=600&&!/[\n\r]/.test(s))return proposeLive(s)
  if(!c.pending&&routeChat(s))return
  if(!/^(set |rename |add column |change |update |edit )/i.test(s)&&!/[\n\t]/.test(s)&&(/receipts?|রসিদ|রিসিট|রিসিপ্ট/i.test(s)||(/columns?|কলাম/i.test(s)&&/rows?|রো|সারি/i.test(s))))return startBatch(s)
  if(c.pending)return info('Apply or cancel the current preview first.')
@@ -192,6 +211,11 @@ async function action(a,id='',el){
  if(busy&&a!=='close')return info('Reading your file…')
  if(await handleAccess(a,id))return
  switch(a){
+ case 'profileMS':case 'profileGoogle':return signInProfile(a)
+ case 'profileExit':
+ if(!stillSafeToSwitch())return info('Finish your draft before signing out.')
+ try{sessionStorage.setItem('sheet.signedOut','1')}catch{}
+ location.reload();return
  case 'reviewDocuments':return reviewDocuments()
  case 'turnPage':pageIndex=i;draw();break
  case 'batch':startBatch($('msg').value);break
@@ -256,7 +280,6 @@ async function action(a,id='',el){
  localStorage.sheetUseChrome='1';email=user.email;key='sheetDesk3.'+user.id;load();profile();break}
  case 'guest':if(!remember&&chat().events.length&&!confirm('Leave this unsaved session?'))return;localStorage.removeItem('sheetUseChrome');email='';key='sheetDesk3';load();profile();break
  case 'name':ask('Display name',state.name,t=>{state.name=t.slice(0,28);draw()});break
- case 'localAnswer':if(!aiBusy&&mixedAvailable()){if(deviceEdition){state.useLocalModel=true;save()}assistantSession={provider:'local'};$('aiLabel').textContent='AI · Qwen';send()}break
  case 'reviewSource':reviewSource();break
  case 'removeSource':$('clarify').hidden=true;chatSources.delete(c);sourceBadge();info('');break
  case 'asData':try{stage(run('Add row '+$('msg').value,book()),$('msg').value)}catch(e){info(e.message)}break
@@ -273,7 +296,74 @@ async function action(a,id='',el){
  case 'clear':if(window.queueSync)return info('Pause sync before clearing this device.');if(confirm('Delete all local chats and workbooks for this profile?')){forgetSync();if(deviceEdition)await clearDevice();localStorage.removeItem(key);localStorage.setItem(key+'.access','no');load();closeDlg()}break
  }
 }
+// Browser profiles use provider-verified identities. No password or bearer token in app storage.
+let signedProfile=null,msClient=null
+function accountConfig(){
+ const id=name=>document.querySelector?.('meta[name="sheet-'+name+'"]')?.content||''
+ return {google:id('google'),microsoft:id('microsoft')}
+}
+function signInOptions(){
+ const cfg=accountConfig()
+ if(signedProfile)return '<p>'+esc(signedProfile.email)+'</p>'+button('profileExit','Sign out of Sheet AI')
+ return (cfg.microsoft?button('profileMS','Continue with Microsoft'):'')+(cfg.google&&!window.Office?button('profileGoogle','Continue with Google'):'')+
+ '<small>'+(paneReady?'Excel connected · Workbook access follows your Excel permissions.':'Guest mode works without a sign-in.')+' Work stays in this browser.</small><p id="loginMessage" role="status"></p>'
+}
+function stillSafeToSwitch(){
+ return !busy&&!rec&&!aiBusy&&!deviceSaving&&!deviceConflict&&!state.chats.some(c=>c.pending||c.text||queuedFiles.has(c)||chatSources.has(c)||(!remember&&(c.events.length||c.versions.length)))
+}
+function useProfile(provider,id,address){
+ if(!id||!address||signedProfile||!stillSafeToSwitch())throw Error('Save your draft and finish any open preview before changing profiles.')
+ clearTimeout(saveTimer)
+ if(deviceDB){deviceDB.close();deviceDB=null;deviceRecord=null}
+ key='sheetDesk3.verified.'+provider+'.'+encodeURIComponent(id)
+ signedProfile={provider,email:address}
+ email=address
+ try{sessionStorage.removeItem('sheet.signedOut')}catch{}
+ closeDlg();load()
+}
+function authScript(src){
+ return new Promise((resolve,reject)=>{
+ const tag=document.createElement('script')
+ tag.src=src;tag.onload=resolve;tag.onerror=reject
+ document.head.appendChild(tag)
+ })
+}
+async function microsoftClient(){
+ if(msClient)return msClient
+ const clientId=accountConfig().microsoft
+ if(!clientId)throw Error('Microsoft sign-in not configured')
+ if(!window.msal)await authScript('/msal.js')
+ const config={auth:{clientId,authority:'https://login.microsoftonline.com/common',redirectUri:location.origin+'/auth-return.html'},cache:{cacheLocation:'memoryStorage'}}
+ msClient=window.Office?await window.msal.createNestablePublicClientApplication(config):await window.msal.PublicClientApplication.createPublicClientApplication(config)
+ return msClient
+}
+async function signInProfile(method,silent=false){
+ const note=t=>{if(!silent&&$('loginMessage'))$('loginMessage').textContent=t}
+ try{
+ if(!stillSafeToSwitch())return note('Finish your draft or preview before signing in.')
+ note('Connecting…')
+ if(method==='profileMS'){
+ const api=await microsoftClient(),request={scopes:['User.Read']}
+ const result=silent?await api.acquireTokenSilent(request):await api.acquireTokenPopup({...request,...(!window.Office?{prompt:'select_account'}:{})})
+ if(!result.account?.homeAccountId)throw Error()
+ useProfile('ms',result.account.homeAccountId,result.account.username||result.account.name||'Microsoft')
+ }else{
+ if(!window.google?.accounts?.oauth2)await authScript('https://accounts.google.com/gsi/client')
+ const token=await new Promise((resolve,reject)=>window.google.accounts.oauth2.initTokenClient({
+ client_id:accountConfig().google,scope:'openid email',include_granted_scopes:false,
+ callback:r=>r.error||!r.access_token?reject(Error()):resolve(r.access_token),error_callback:reject
+ }).requestAccessToken({prompt:'select_account'}))
+ const r=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token},cache:'no-store',credentials:'omit',redirect:'error'})
+ if(!r.ok)throw Error()
+ const user=await r.json()
+ if(user.email_verified!==true||!user.sub)throw Error()
+ useProfile('google',user.sub,user.email)
+ }
+ }catch{note('Sign-in did not complete. Check the account or popup permission. Guest access is still available.')}
+}
+
 function profile(){
+ if(!identity&&(deviceEdition||window.Office))return dialog('Sheet AI',signInOptions()+button('settings','Settings'))
  if(identity)return dialog('My account','<p>'+esc(email)+'</p>'+button('sync','Sync workspace')+button('name','Display name · '+esc(state.name||'Set name'))+'<p><a style="color:inherit" target="_top" href="/signout-with-chatgpt?return_to=/">Sign out</a></p><small>Save or sync before signing out. Device copies remain in this browser.</small>')
  dialog('Your profile','<p>'+esc(email||'Local guest')+' · Free</p>'+button(email?'guest':'google',email?'Switch to guest':'Use Google profile in Chrome')+button('name','Display name · '+esc(state.name||'Set name'))+'<small>Chrome profile data stays on this device. No cloud sync. Guest chats stay separate.</small>'+button('settings','Settings'))}
 function settings(){
@@ -281,7 +371,7 @@ function settings(){
  const toggle=(key,en,bd,on)=>button(key,label(en,bd)+'<span>'+(on?label('On','চালু'):label('Off','বন্ধ'))+'</span>')
  dialog(label('Settings','সেটিংস'),'<div class="prefs">'+
  (identity?button('sync',label('Sync workspace','সিঙ্ক করুন')+'<span>›</span>'):'')+
- button('ai',label('AI models','AI মডেল')+'<span>›</span>')+
+ button('ai',label(aiMode()?'Live AI · Connected':'Live AI · Free',aiMode()?'লাইভ AI সংযুক্ত':'লাইভ AI · ফ্রি')+'<span>›</span>')+
  (hostedKit()?button('speechAccount',label('Cloud voice','ক্লাউড ভয়েস')+'<span>'+(voiceAccount?aiProviders[voiceAccount.provider]:'›')+'</span>'):'')+
  button('examples',label('Command examples','কমান্ডের উদাহরণ'))+button('inputs',label('Voice & photos','ভয়েস ও ছবি')+'<span>'+esc($('lang').selectedOptions[0].text)+'</span>')+
  button('access',label('Permissions & storage','অনুমতি ও স্টোরেজ')+'<span>›</span>')+
@@ -327,9 +417,9 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelVoice
 function updateVoiceNotice(){
  const n=$('voiceNotice')
  n.hidden=state.lang!=='auto'||$('lang').value==='cloud'||!!globalThis.speechReady
- n.textContent=n.hidden?'':isBn()?'Auto · প্রথমবার প্রায় ১০০ MB ডাউনলোড':'Auto · First use downloads ~100 MB'
+ n.textContent=n.hidden?'':isBn()?'অফলাইন · প্রথমবার প্রায় ১০০ MB। দ্রুত ভয়েসের জন্য Live বেছে নিন।':'Offline · ~100 MB first use. Choose Live for browser dictation.'
 }
-$('lang').onchange=e=>{cancelVoice();preferRecorder=false;if(e.target.value==='cloud'){$('voiceNotice').hidden=true;return};state.lang=e.target.value;updateVoiceNotice();save();if(document.body.classList.contains('empty'))showSlide()}
+$('lang').onchange=e=>{cancelVoice();preferRecorder=false;if(e.target.value==='cloud'){$('voiceNotice').hidden=true;return};state.lang=e.target.value;state.offlineVoice=state.lang==='auto';updateVoiceNotice();save();if(document.body.classList.contains('empty'))showSlide()}
 $('file').onchange=e=>{intake(e.target.files);e.target.value=''}
 document.ondragover=e=>e.preventDefault()
 document.ondrop=e=>{e.preventDefault();if(!$('modal').open){if(e.dataTransfer.files.length)intake(e.dataTransfer.files);else insertDraft(e.dataTransfer.getData('text/plain'))}}
@@ -341,7 +431,7 @@ async function start(){
  await openDevice()
  document.body.inert=false
  load()
- if(state.useLocalModel&&remember&&mixedAvailable()){assistantSession={provider:'local'};$('aiLabel').textContent='AI · Qwen'}
+ delete state.useLocalModel
  if(deviceUnavailable)info('Device storage unavailable. Session only. Download your work before closing.')
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&remember)save()})
  return
@@ -357,7 +447,14 @@ async function start(){
  }
  load()
 }
-start()
+start().then(()=>{
+ if(!window.Office||!accountConfig().microsoft)return
+ Office.onReady(async x=>{
+ if(x.host!==Office.HostType.Excel)return
+ try{if(sessionStorage.getItem('sheet.signedOut'))return}catch{return}
+ if(Office.context.requirements.isSetSupported('NestedAppAuth','1.1'))await signInProfile('profileMS',true)
+ })
+})
 if(typeof MutationObserver!=='undefined'){
  const status=$('note')
  const update=()=>status.classList.toggle('warning',/failed|paused|newer|two versions|unavailable|only|backup|waiting|conflict|full/i.test(status.textContent))

@@ -252,6 +252,14 @@ function voiceBackup(){
  }
  return {start,finish}
 }
+// Only correct spreadsheet requests. Quoted strings, cell values and ordinary praise stay literal.
+function speechDraft(text){
+ if(/["“”\n]|^(?:set|write|put|enter|rename|type|সেল|লিখো)\s/i.test(text))return text
+ if(!/^(?:(?:please|can you|could you|would you|দয়া করে|দয়া করে|আমাকে)\s+)*(?:make|create|build|open|export|convert|turn|একটা|একটি|নতুন|এই|সব|এগুলো|এক্সিলেন্ট|এক্সেলেন্ট|excellent|excel|এক্সেল)(?:\s|$)/i.test(text))return text
+ return text.replace(/\b(?:excellent|ex cell|x l|excel)\b(?=\s+(?:sheet\b|spreadsheet\b|workbook\b|শিট|শীট|ফাইলে|বানাও|banaw|banao))/gi,'Excel')
+ .replace(/(?:এক্সিলেন্ট|এক্সেলেন্ট|এক্সিলেন্‌ট|এক্সেল|এক্সেল্|এক্সেলেন্ড|একসেল|এক্সিল)(?=\s*(?:শিট|শীট|ফাইল|sheet\b|বানাও|তৈরি))/gi,'এক্সেল')
+ .replace(/(এক্সেল|Excel)\s*শীট/gi,'$1 শিট')
+}
 function captureVoice(){
  if(rec)return rec.stop()
  window.clearRetryClip?.()
@@ -260,8 +268,9 @@ function captureVoice(){
  if($('lang').value==='cloud'&&typeof voiceAccount!=='undefined'&&voiceAccount)return captureMixed(null,voiceAccount)
  if(state.lang==='auto')return captureMixed()
 
- const bn=state.lang==='bn-BD',R=window.SpeechRecognition||window.webkitSpeechRecognition
- if((preferRecorder||!R)&&canRecordVoice())return captureMixed(null,null,bn?'bn':'en')
+ const language=state.lang==='live'?(state.detected||(/^bn/i.test(navigator.language)?'bn-BD':'en-US')):state.lang
+ const bn=language==='bn-BD',R=window.SpeechRecognition||window.webkitSpeechRecognition
+ if((preferRecorder||!R)&&canRecordVoice())return captureMixed(null,null,state.lang==='live'?'auto':bn?'bn':'en')
  const backup=voiceBackup()
  const failed=bn?'মাইক চালু হয়নি। আবার চেষ্টা করুন।':'Microphone unavailable. Check your input device.'
  const silent=bn?'কথা ধরা পড়েনি। মাইক চাপুন, আবার বলুন।':'No words detected. Tap the mic to retry.'
@@ -318,14 +327,14 @@ function captureVoice(){
  $('mic').title=bn?'শেষ করুন':'Finish dictation'
  $('mic').classList.add('on');box.readOnly=true
  window.dismissHint?.()
- info(bn?'মাইক চালু হচ্ছে…':'Starting microphone…')
+ info('')
  arm(12000)
  try{
- r.lang=state.lang;r.maxAlternatives=3;r.continuous=true;r.interimResults=true
+ r.lang=language;r.maxAlternatives=5;r.continuous=true;r.interimResults=true
  r.onstart=()=>{
  if(done||stopping)return
- if(!continuing)backup.start()
- info(bn?'মাইক চালু · কথা বলুন':'Mic on · Speak now')
+ if(!continuing&&state.lang!=='live')backup.start()
+ info(bn?'শুনছি…':'Listening…')
  arm(continuing?2600:12000)
  }
  r.onresult=e=>{
@@ -343,7 +352,7 @@ function captureVoice(){
  if(roundText===parts.join(' '))return
  roundText=parts.join(' ')
  lastResult=Date.now()
- const candidate=[prefix,roundText].filter(Boolean).join(' ')
+ const candidate=speechDraft([prefix,roundText].filter(Boolean).join(' '))
  if(loopingSpeech(candidate))return reviewRepeat()
  heard=candidate
  box.value=[original.trimEnd(),heard].filter(Boolean).join(' ')

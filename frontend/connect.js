@@ -634,11 +634,11 @@ async function proposeLive(s){
  try{
  if(session.provider==='freeRouter'&&!await paneConfirm('Send only this command to OpenRouter and its selected provider? No worksheet or attachment is included.\n'+s,'Interpret command'))return
  if(c!==chat()||controller.signal.aborted)return
- timer=setTimeout(()=>controller.abort(),session.provider==='local'?90000:25000)
+ timer=setTimeout(()=>controller.abort(),25000)
  $('stopAI').hidden=false;$('stopAI').onclick=()=>controller.abort()
  info('Interpreting Excel command…')
  const messages=[{role:'system',content:'Translate one explicit user request into exactly one Excel command. Reply only {"command":"..."} or {"command":null} for questions, negatives, ambiguous or unsupported actions. No guesses, no code. Formats: delete row 7, insert row 5, set B2 to 30, edit row 3: Tea | 50, append row: Tea | 20, copy A1:B3 to F4, create sheet Sales with columns Name, Amount, write at B5, append after row 7, format A1:B1 bold, format B2:B8 USD. Keep the original values and row numbers. Do not substitute examples.'},{role:'user',content:s}]
- const r=await(session.provider==='local'?localAI(messages,controller.signal):cloudCall({...session,messages},controller.signal))
+ const r=await(cloudCall({...session,messages},controller.signal))
  clearTimeout(timer)
  const cmd=JSON.parse(r.text.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi,'')).command
  const fn=approvedRoute(cmd)

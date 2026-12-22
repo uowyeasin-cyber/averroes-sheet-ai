@@ -119,9 +119,9 @@ function routeChat(s){
  const data=src?.text||s
  if(make){try{separatePreview({name:'Extracted table',data:verifiedTable(data)},s);return true}catch{}}
  if(!src){try{attachSource('Pasted text',s);chat().text='';$('msg').value='';scheduleDraftSave()}catch(e){info(e.message);return true}}
- info(bn?'লেখা পড়েছি। উত্তর বা বিশ্লেষণের জন্য AI মডেল বেছে নিন।':'Text ready. Choose a model to answer questions or extract data.')
- }else info(bn?'এই প্রশ্নের উত্তর দিতে একটি AI মডেল বেছে নিন।':'Choose an AI model for this question. Your draft is ready.')
- $('clarify').hidden=false;$('clarify').innerHTML=(mixedAvailable()?button('localAnswer',bn?'ফ্রি AI · ~৮২০ MB':'Use local AI · ~820 MB'):'')+button('ai',bn?'AI মডেল':'Choose AI model')+((src||multi)?button('reviewSource',bn?'লেখা দেখুন':'Review text'):'')
+ info(bn?'লেখা পেয়েছি। কোন তথ্য দরকার?':'What would you like to extract?')
+ }else info(bn?'প্রশ্নটির জন্য লাইভ AI সংযোগ দরকার।':'Connect Live AI to answer this question.')
+ $('clarify').hidden=false;$('clarify').innerHTML=button('ai',bn?'লাইভ AI সংযোগ':'Connect Live AI')+((src||multi)?button('reviewSource',bn?'লেখা দেখুন':'Review text'):'')
  return true
  }
  planWithAI(s,make?'table':'answer',src);return true

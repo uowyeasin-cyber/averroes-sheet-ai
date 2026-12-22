@@ -19,6 +19,13 @@ function unlocked(){
  assert.equal(ctx.rec,null);assert.equal($('msg').readOnly,false);assert.equal($('voiceBar').hidden,true)
 }
 async function test(){
+ state.lang='live';state.detected='en-US'
+ run('captureVoice()');assert.equal(request.lang,'en-US')
+ speak('make an excellent sheet');assert.equal($('msg').value,'draft make an Excel sheet')
+ run('cancelVoice()')
+ state.detected='bn-BD';run('captureVoice()');assert.equal(request.lang,'bn-BD')
+ speak('একটা এক্সেলেন্ট শীট বানাও');assert.equal($('msg').value,'draft একটা এক্সেল শিট বানাও')
+ run('cancelVoice()');state.lang='bn-BD'
  run('captureVoice()')
  request.onresult({results:[[{transcript:'Amount 250'},{transcript:'টাকা ২৫'}]]})
  assert.equal($('msg').value,'draft Amount 250')
